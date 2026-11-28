@@ -237,7 +237,7 @@ async function withKnown<A extends { id: string; description: string; status: st
 /** Writes the running agents and the progress files stamped with this session. */
 async function saveKnown($: EngineInterface, dir: string, key: string, now: number) {
   for (const [n, at] of stamped) if (now - at > STAMP_KEEP_MS) stamped.delete(n)
-  await $.fs.write(`${dir}/${agentsRel(key)}`, JSON.stringify({ agents: Object.fromEntries(known), files: Object.fromEntries(stamped) })).catch(() => undefined)
+  await writeIfChanged($, `${dir}/${agentsRel(key)}`, JSON.stringify({ agents: Object.fromEntries(known), files: Object.fromEntries(stamped) })).catch(() => undefined)
 }
 
 /**
@@ -340,7 +340,7 @@ async function collect($: EngineInterface): Promise<{ rows: Row[]; now: number; 
       if (name) { fileOf.set(a.id, name); claimed.add(name); pairs[slug(a.description)] = name }
     }
   }
-  if (h) await $.fs.write(`${dir}/.state/pairs-${key}.json`, JSON.stringify(pairs)).catch(() => undefined)
+  if (h) await writeIfChanged($, `${dir}/.state/pairs-${key}.json`, JSON.stringify(pairs)).catch(() => undefined)
   for (const { a } of kept) {
     const k = known.get(a.id)
     const f = fileOf.get(a.id)
@@ -381,9 +381,9 @@ async function collect($: EngineInterface): Promise<{ rows: Row[]; now: number; 
   try {
     // Every live agent, the finished ones too, so a reload still knows which ones handed their report back.
     const live = Object.fromEntries(liveIds.map(id => [id, seen.get(id)!]))
-    await $.fs.write(`${dir}/.state/seen-${key}.json`, JSON.stringify(live))
-    await $.fs.write(`${dir}/.state/claims-${key}.txt`, [`${PROJECT_LINE}${project}`, ...used].join('\n'))
-    if (snap || txBase) await $.fs.write(`${dir}/.state/bg-${key}.json`, JSON.stringify({ snap, txBase }))
+    await writeIfChanged($, `${dir}/.state/seen-${key}.json`, JSON.stringify(live))
+    await writeIfChanged($, `${dir}/.state/claims-${key}.txt`, [`${PROJECT_LINE}${project}`, ...used].join('\n'))
+    if (snap || txBase) await writeIfChanged($, `${dir}/.state/bg-${key}.json`, JSON.stringify({ snap, txBase }))
   } catch { /* next poll */ }
   // Progress files another open session's agent already shows are skipped here, so no bar appears twice.
   const live = new Map<string, string>()
@@ -405,6 +405,13 @@ async function collect($: EngineInterface): Promise<{ rows: Row[]; now: number; 
   const fileNow = new Map<string, FileJob>()
   let files: Awaited<ReturnType<typeof $.fs.list>> = []
   try { files = await $.fs.list(dir) } catch { files = [] }
+  // Read the candidate progress files together up front; the loop below stays sequential for its shared state.
+  const texts = new Map<string, Promise<string | null>>()
+  for (const f of files) {
+    if (f.kind !== 'file' || f.name.endsWith(WATCH) || !f.name.endsWith('.json')) continue
+    if (used.has(f.name.slice(0, -5)) || now - f.mtimeMs > FILE_FRESH_MS) continue
+    texts.set(f.name, Promise.resolve($.fs.read(`${dir}/${f.name}`)).then(String, () => null))
+  }
   for (const f of files) {
     if (f.kind === 'file' && f.name.endsWith(WATCH)) {
       const r = await watchRow($, h, dir, f.name, now)
@@ -415,8 +422,8 @@ async function collect($: EngineInterface): Promise<{ rows: Row[]; now: number; 
     if (f.kind !== 'file' || !f.name.endsWith('.json')) continue
     const name = f.name.slice(0, -5)
     if (used.has(name) || now - f.mtimeMs > FILE_FRESH_MS) continue
-    let text = ''
-    try { text = String(await $.fs.read(`${dir}/${f.name}`)) } catch { continue }
+    const text = await texts.get(f.name)
+    if (text === null || text === undefined) continue
     const p = parseProgress(text)
     // Only progress files count: inbox.json and other data files have no done/total or step.
     if (!p || DATA_FILES.has(name) || (p.done === null && !p.step)) continue
@@ -703,6 +710,18 @@ async function transcriptFile($: EngineInterface, h: string): Promise<string> {
 let owner = newOwner(0)
 const ownsSession = async ($: EngineInterface) => owns($, owner, await resolveHome($), await sessionKeyOf($))
 
+
+/** Last text written to each state file and when. Unchanged text is not rewritten inside WRITE_KEEP_MS, so a quiet poll costs no disk writes or watcher wakeups. */
+const WRITE_KEEP_MS = 10_000
+const written = new Map<string, { text: string; at: number }>()
+async function writeIfChanged($: EngineInterface, path: string, text: string) {
+  const now = Date.now()
+  const w = written.get(path)
+  if (w && w.text === text && now - w.at < WRITE_KEEP_MS) return
+  await $.fs.write(path, text)
+  written.set(path, { text, at: now })
+}
+
 async function poll($: EngineInterface) {
   if (!(await ownsSession($))) return
   await endFinishedShells($).catch(() => undefined)
@@ -720,13 +739,16 @@ async function poll($: EngineInterface) {
   // The project's localhost servers, listed under the panel's job list (read at most every 10 s).
   void sessionProject($, home).then(p => readLocal($, p.root, p.cwd, home, p.slug)).catch(() => undefined)
   const base = `${dirOf(home)}/.lines`
-  try { await $.fs.write(`${base}/agents-${sessionKey}.txt`, lines(agents, now).join('\n')) } catch { /* next poll */ }
-  try { await $.fs.write(`${base}/jobs-${sessionKey}.txt`, lines(mine, now).join('\n')) } catch { /* next poll */ }
-  try { await $.fs.write(`${base}/jobs.txt`, lines(jobs, now).join('\n')) } catch { /* next poll */ }
-  // Signs of life beyond the numbers, for group.py's stuck mark (alive.ts).
   const life: Record<string, Life> = {}
   for (const r of rows) if (r.life && (r.life.at || r.life.until)) life[slug(r.description)] = r.life
-  try { await $.fs.write(`${dirOf(home)}/${aliveRel(sessionKey)}`, JSON.stringify(life)) } catch { /* next poll */ }
+  // Independent files: written together, and only when their text changed (writeIfChanged).
+  await Promise.all([
+    writeIfChanged($, `${base}/agents-${sessionKey}.txt`, lines(agents, now).join('\n')),
+    writeIfChanged($, `${base}/jobs-${sessionKey}.txt`, lines(mine, now).join('\n')),
+    writeIfChanged($, `${base}/jobs.txt`, lines(jobs, now).join('\n')),
+    // Signs of life beyond the numbers, for group.py's stuck mark (alive.ts).
+    writeIfChanged($, `${dirOf(home)}/${aliveRel(sessionKey)}`, JSON.stringify(life)),
+  ].map(w => w.catch(() => undefined)))  // next poll
 }
 
 async function statusLineCommand($: EngineInterface): Promise<string | undefined> {
