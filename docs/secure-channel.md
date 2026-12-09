@@ -40,7 +40,7 @@ Or just tell Claude "send this to Sam". The `secure-channel` skill has Claude ca
 - A new file is verified, decrypted and saved to `~/.claude-progress/channel/<name>/<file>`. It never overwrites: a second `plan.md` becomes `plan-2.md`.
 - It shows in the Status panel List tab as `Channel  N new`. Press a file to open it with your default app. **✓ read** hides it (`~/.claude-progress/.state/channel-read.txt`).
 - The status line shows a cyan `channel: N new`, kept apart from the inbox `inbox: N need you` because a received file is not a task.
-- The Log tab gets `Message from <name>: <file>`. A rejected message logs an error.
+- A rejected message logs an error to the events log, so the overnight recap shows it.
 - `/progress-bar channel check` checks now. `/progress-bar channel read` lists what arrived.
 
 ### Security model
@@ -65,10 +65,10 @@ Or just tell Claude "send this to Sam". The `secure-channel` skill has Claude ca
 
 ### Chat
 
-The Status panel has a **Chat** tab next to List, Connectors, GitHub, Log and Topology. It shows each channel as a chat room. Its tab reads `Chat 2` when 2 received messages are unread.
+The Status panel has a **Chat** tab next to List, Connectors and GitHub. It shows each channel as a chat room. Its tab reads `Chat 2` when 2 received messages are unread.
 
 ```
- List │ Connectors │ GitHub │ Log │ ▌Chat 1
+ List │ Connectors │ GitHub │ ▌Chat 1
 CHANNELS
 ▌sam    14:14  1 new
 ──────────────────────────────────────────

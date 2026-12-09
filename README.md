@@ -38,7 +38,7 @@ Install it and keep working. You never have to ask Claude to show a task in the 
 - **Groups:** lines sort into TO-DO, PROBLEMS, RUNNING, WAITING and DONE. A row shows `⚠ stuck` only when every sign of life has been quiet for 10 minutes: its numbers and step, its progress file, the writing agent's transcript (`progress_report` records the `agent`), files it names (`heartbeat`, `output_file`) and processes it names (`pid`, `pids`). A long quiet step can say how long it takes (`expect_minutes`, on the report or on the active step). Flat numbers with signs of life read `· working, step 31m`. See [docs/progress-files.md](docs/progress-files.md#stuck-and-signs-of-life).
 - **Agent states:** an agent idle on its own background job stays under RUNNING as `working · background: db/refresh.sql · 46m` (the live job only), one that reported with nothing alive moves to DONE, and only a blocked one (a child agent, a job it watches, not started) shows under WAITING. See [docs/status-panel.md](docs/status-panel.md).
 - **To-dos:** each project has its own list, with priorities, blockers and auto-next. `[you]` and `[decisions]` items are yours: they show under NEEDS YOU and never start on their own. See [docs/todos.md](docs/todos.md).
-- **Status panel:** a docked pane beside the chat with List, Connectors, GitHub, Log, Chat and Topology tabs. See [docs/status-panel.md](docs/status-panel.md).
+- **Status panel:** a docked pane beside the chat with four tabs: List, Connectors, GitHub and Chat. See [docs/status-panel.md](docs/status-panel.md).
 - **Action needed:** a step only you can run holds your next prompt until it is done or skipped. See [docs/action-needed.md](docs/action-needed.md).
 - **Skills:** `progress-reporting` has the details for reporting (watch files, areas, impact), `action-needed` has Claude hand you steps it cannot run.
 
@@ -48,7 +48,6 @@ Each one stays out of the way until you set it up.
 
 | Extra | What it does | Docs |
 | --- | --- | --- |
-| **Topology** | Draws your machines and what data moves between them. Shows this machine alone until you write `topology.json` | [docs/topology.md](docs/topology.md) |
 | **Inbox** | Lists what needs you, from any script that writes `inbox.json`, with an example Gmail checker | [docs/inbox.md](docs/inbox.md) |
 | **Overnight recap** | Shows what happened while you were away, from a checkpoint you save | [docs/overnight-recap.md](docs/overnight-recap.md) |
 | **Secure channel** | Sends files to a collaborator's Claude Code session, end-to-end encrypted, over a private GitHub repo | [docs/secure-channel.md](docs/secure-channel.md) |
@@ -82,7 +81,7 @@ The first session writes `~/.claude/progress-bar/statusline.sh` with its Python 
 - **Claude Code** with plugin support.
 - **python3** on the `PATH` for grouping. Without it the lines print ungrouped.
 - **macOS** is the main platform. Everything works there.
-- **Linux:** the status line, the panel, to-dos, progress files, topology, the inbox checker and the secure channel work. `/attach`, click to fold, **▶ Run** for actions and the away notification need macOS.
+- **Linux:** the status line, the panel, to-dos, progress files, the inbox checker and the secure channel work. `/attach`, click to fold, **▶ Run** for actions and the away notification need macOS.
 - **Windows** is not supported.
 - **Secure channel only:** `gh` (logged in), `git` and `openssl` (LibreSSL 3.3+ or OpenSSL 1.1.1+).
 
@@ -163,10 +162,8 @@ All under `~/.claude-progress/`. None is needed. Each is read only when it exist
 | --- | --- |
 | `todos/<project>.txt` | This project's to-do list. `todos/projects.txt` maps folders to lists |
 | `goals/<project>.json` | The project's goal and areas for the List tab |
-| `topology.json` | Your machines and services for the Topology tab |
 | `titles.txt` | Titles for jobs that cannot write a progress file |
 | `links.txt` | Where a job name links to |
-| `log-dirs.txt` | Log folders the Log tab scans for errors |
 | `repos.txt` | More repos for the GitHub tab |
 | `connector-accounts.txt` | Which account each connector uses. A second login (`CLAUDE_CONFIG_DIR`) has its own `connector-accounts-<login>.txt` |
 | `chrome-local-accounts.txt` | This Mac's Google accounts, for the Chrome warning |

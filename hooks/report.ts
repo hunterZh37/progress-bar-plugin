@@ -11,7 +11,7 @@ import { sessionKeyOf } from './route'
 
 const DIR_REL = '.claude-progress'
 // Data files in ~/.claude-progress that are never jobs, so no report may take their names.
-const RESERVED = new Set(['inbox', 'actions', 'max-usage', 'channels', 'topology', 'goal'])
+const RESERVED = new Set(['inbox', 'actions', 'max-usage', 'channels', 'goal'])
 
 export const PROGRESS_TOOL = {
   name: 'progress_report',
@@ -27,8 +27,6 @@ export const PROGRESS_TOOL = {
       why: { type: 'string', description: 'What the job unlocks for the person, in plain words. Shown dim under its row.' },
       parent: { type: 'string', description: 'Optional slug of the bigger job this is part of.' },
       slug: { type: 'string', description: 'Optional file name. Default: the slug of the title.' },
-      reads: { type: 'string', description: 'Optional. What the job reads, a few words. Example: the orders table. Shown on the Topology tab.' },
-      writes: { type: 'string', description: 'Optional. What the job writes, a few words. Example: Postgres on server-1. Shown on the Topology tab.' },
       impact: { type: 'string', description: 'How the finished job made things better: what the data or product now has or gets right, with the key number, one to three short lines (newlines split them). No commit ids or file names. Example: 1.65M more board seats, so board links and people search see whole boards. Shown when its DONE row is opened.' },
       area: { type: 'string', description: 'Which part of the goal (~/.claude-progress/goals/<project>.json areas) the job improves, by name. Example: Search. Set it whenever the project goal has areas, so the Status panel shows that area under the title of the job.' },
       expect_minutes: { type: 'number', description: 'Optional. How many minutes the current step is expected to stay quiet (no new done count). Example: 90 for a remote job that runs about 1.5 h. The bar shows no stuck warning until then. It applies to this step only: the next report without it clears it.' },
@@ -40,7 +38,7 @@ export const PROGRESS_TOOL = {
   },
 }
 
-export type ReportInput = { agent?: string; title: string; label?: string; done?: number; total?: number; step?: string; why?: string; parent?: string; slug?: string; reads?: string; writes?: string; impact?: string; area?: string; finished?: boolean; expectMinutes?: number; heartbeat?: string; steps?: unknown; stepStates?: unknown }
+export type ReportInput = { agent?: string; title: string; label?: string; done?: number; total?: number; step?: string; why?: string; parent?: string; slug?: string; impact?: string; area?: string; finished?: boolean; expectMinutes?: number; heartbeat?: string; steps?: unknown; stepStates?: unknown }
 
 /** The title a report gives: `title`, else its alias `label`, trimmed. Empty when neither is given. */
 export function titleOf(i: Pick<ReportInput, 'title' | 'label'>): string {
@@ -98,8 +96,6 @@ export function reportBody(i: ReportInput, owner: Owner, startedAt: number, now 
   out.title = titleOf(i)
   if (i.why?.trim()) out.why = i.why.trim()
   if (i.parent?.trim()) out.parent = slug(i.parent)
-  if (i.reads?.trim()) out.reads = i.reads.trim()
-  if (i.writes?.trim()) out.writes = i.writes.trim()
   const impact = impactLines(i.impact)
   if (impact.length) out.impact = impact.join('\n')
   if (i.area?.trim()) out.area = i.area.trim()

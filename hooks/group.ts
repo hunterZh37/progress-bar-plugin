@@ -12,7 +12,6 @@ Jobs that vanish stay under RUNNING as "just finished" for a minute, then show a
 A machine status row ("<host> ✓ helper healthy · load 0.22 on 12 cores · idle") is not a job: it prints as one
 "machine <host> ..." line after RUNNING. While a "<host>: ..." job runs or waits, its "idle" reads "busy: N jobs running".
 Duplicate rows of one job are merged. A trailing status word (working, starting…) is not part of a job's name.
-A stopped row (■) whose job log ends with a finish line counts as done, not a problem.
 To-dos sort by a leading "N. " (1 first). One ending "(after X)" is dim while a running job matches X. The top ready one per machine says next,
 never under a human heading ([you], [decisions], or the lines of ~/.claude-progress/.state/human-headings).
 Folded sections (~/.claude-progress/.state/folded.txt) show as one line with a count, unless PB_UNFOLD=1.
@@ -38,7 +37,7 @@ A stuck parent whose child runs, or changed in the last 10 min, is not stuck: it
 A waiting watcher (its name says watcher, watch or monitor, and every other key word names a running job) folds into
 that job's row as "· watched by: <name>", so WAITING holds only jobs that really wait.
 With events.py beside this file, done, stuck and problem rows are logged once each to ~/.claude-progress/events.jsonl
-(the Status panel's Log tab), a scan of the log folders starts at most every 30 s, and --summary counts unseen errors.
+(the overnight recap and auto-next read it).
 With ~/.claude-progress/.state/clicks-on (from /progress-bar setup mac-clicks), section headers link to
 progressbar://toggle/<section>, which the ProgressBarToggle app turns into a fold or unfold.
 """
@@ -468,7 +467,7 @@ def main(stdin, now, summary=False):
     raw = [l.rstrip('\n') for l in stdin if l.strip()]
     # inbox.json is data for the Inbox block, not a job. Older plugin builds in other sessions still write an
     # "inbox" row to the shared jobs list, so drop it here by name, not only in collect().
-    raw = [l for l in raw if not re.match(r'^\W*(?:\x1b\][^\x07]*\x07|\x1b\]8;;[^\x1b]*\x1b\\)*(?:inbox|actions|max-usage|channels|topology|goal)\b', re.sub(r'\x1b\[[0-9;]*m', '', l))]
+    raw = [l for l in raw if not re.match(r'^\W*(?:\x1b\][^\x07]*\x07|\x1b\]8;;[^\x1b]*\x1b\\)*(?:inbox|actions|max-usage|channels|goal)\b', re.sub(r'\x1b\[[0-9;]*m', '', l))]
     raw = ours(raw)
     jobs = [l for l in raw if is_job(l) and not l.startswith('…')]
     other = [l for l in raw if l not in jobs]
@@ -498,9 +497,6 @@ def main(stdin, now, summary=False):
     for l in jobs:
         n = name_of(l)
         k = kind(l)
-        if l.startswith('■') and ev and ev.ended_ok(ev.log_of(n)):
-            # Stopped, but its log ends with a finish: a success, not a problem.
-            k, l = 'done', re.sub(r'^■\s*(stopped\s*)?', '✔ ', l)
         groups[k].append(l)
         if not ok_key(slugify(n)):
             continue
@@ -615,11 +611,6 @@ def main(stdin, now, summary=False):
 
     if ev:
         log_events(ev, groups, seen, now, stuck_for)
-        try:
-            if ev.due():
-                subprocess.Popen([sys.executable, ev.__file__, 'scan'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        except Exception:
-            pass
 
     groups['running'].sort(key=lambda l: stuck_for(l) is None)
     watchers = fold_watchers(groups, tt)
@@ -638,8 +629,7 @@ def main(stdin, now, summary=False):
     run_names = [name_of(l) for l in groups['running']]
     todo = parse_todo(read(todo_file()) or '', run_names + [nice(slugify(n), n, tt) for n in run_names])
     if summary:
-        n_err = ev.unseen(now) if ev else 0
-        line = summary_line(groups, sum(len(v) for v in todo.values()), sum(1 for l in groups['running'] if stuck_for(l) is not None), n_err)
+        line = summary_line(groups, sum(len(v) for v in todo.values()), sum(1 for l in groups['running'] if stuck_for(l) is not None))
         if recap_ready(now):
             line += ' · \033[2mrecap ready\033[0m'
         n_mail = inbox_count()
@@ -766,18 +756,18 @@ def log_events(ev, groups, seen, now, stuck_for):
                 ev.forget('done:' + k)  # running again: its next finish logs again
             d = stuck_for(l)
             if d is not None and 'stuck:' + k not in sent:
-                ev.once('stuck:' + k, 'warning', n, ev.nice(n) + ' stuck', 'no progress for ' + ago(d) + '\n' + l, ev.log_of(n))
+                ev.once('stuck:' + k, 'warning', n, ev.nice(n) + ' stuck', 'no progress for ' + ago(d) + '\n' + l)
         for l in groups['done']:
             n = name_of(re.sub(r'^[✔]\s*', '', l))
             k = slugify(n)
             if 'done:' + k not in sent:
-                ev.once('done:' + k, 'success', n, ev.nice(n) + ' done', re.sub(r'^✔\s*', '', l), ev.log_of(n), (seen.get(k) or {}).get('at'))
+                ev.once('done:' + k, 'success', n, ev.nice(n) + ' done', re.sub(r'^✔\s*', '', l), (seen.get(k) or {}).get('at'))
                 ev.forget('stuck:' + k)
         for l in groups['problem']:
             n = name_of(l)
             k = slugify(n)
             if 'problem:' + k not in sent:
-                ev.once('problem:' + k, 'error', n, ev.nice(n) + ': problem', l, ev.log_of(n))
+                ev.once('problem:' + k, 'error', n, ev.nice(n) + ': problem', l)
     except Exception:
         pass
 
@@ -812,15 +802,13 @@ def recap_ready(now):
         return False
 
 
-def summary_line(groups, n_todo, n_stuck, n_err=0):
+def summary_line(groups, n_todo, n_stuck):
     """One line for the status line while the Status panel shows the full view."""
     out = ['▶ ' + str(len(groups['running'])) + ' running']
     if n_stuck:
         out.append('⚠ ' + str(n_stuck) + ' stuck')
     if groups['problem']:
         out.append('✖ ' + str(len(groups['problem'])) + ' problems')
-    if n_err:
-        out.append('✖ ' + str(n_err) + ' error' + ('' if n_err == 1 else 's'))
     if groups['waiting']:
         out.append('⏸ ' + str(len(groups['waiting'])) + ' waiting')
     out.append('☐ ' + str(n_todo) + ' to-do')

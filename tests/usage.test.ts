@@ -51,7 +51,7 @@ test('meterLabel and meterText: named by the plan, Max when unknown, compact, th
   expect(tabLabel('list', true)).toBe('List')
   expect(tabLabel('connectors', false, '!2')).toBe('Connectors !2')
   expect(tabLabel('connectors', false, '!2', true)).toBe('Conn !2')
-  expect(tabsWidth(['List', 'Conn !2', 'Git', 'Log', 'Chat', 'Topo'])).toBe(35)
+  expect(tabsWidth(['List', 'Conn !2', 'Git', 'Chat'])).toBe(24)
   expect(cells('🔌')).toBe(2)
   expect(meterOnTabRow(28, 18, 48)).toBe(true)
   expect(meterOnTabRow(28, 18, 47)).toBe(false)

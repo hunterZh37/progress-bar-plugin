@@ -349,7 +349,7 @@ test('narrow pane: every plain row still fits at 30 columns', async ($, on) => {
   // Every top row and child row (4 deeper) fits from 30 columns, time note included.
   for (let w = 30; w <= 120; w++) for (const ind of [0, 4]) expect(ind + 4 + rowCol(w, ind) + 17 + 14).toBeLessThanOrEqual(Math.max(w, 38 + ind))
   expect(rowCol(30)).toBe(3)
-  // Short tab names in a narrow pane.
-  expect(lines[0]).toBe('List  Conn  Git  Log  Chat  Topo')
+  // The four full tab names fit in 30 columns. A badge that makes them too wide switches to the short ones.
+  expect(lines[0]).toBe('List  Connectors  GitHub  Chat')
   await ui.unmount()
 })

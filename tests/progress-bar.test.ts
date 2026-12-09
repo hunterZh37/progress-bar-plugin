@@ -16,8 +16,8 @@ import { agentOf, lifeFilesOf, livePids, pidLife, pidsOf, stepQuietUntil } from 
 import { LSREGISTER, NOT_MAC, TOGGLE_APPLESCRIPT, parseMacClicks } from '../hooks/mac'
 import { draw } from './render'
 import { checkRows, inlineRows, fitChrome, glanceParts, nowLine, verbSplit, TIE, tieFirst } from '../hooks/panel'
-import { PANE, rowCol, maxReading, noteShows, NOTE_MS, sameName, waitPhrase, waitReason, badge, evId, fitLabel, labelCol, machineTitle, machines, maxMeter, nestRows, runCount, shortTitle, parseSections, runCard, shortAge, timeTail, slide, stripAnsi } from '../hooks/panel'
-import { EVENTS_PY, hhmm, insideDirs, parseEvents, parseLogDirs, unseenErrors } from '../hooks/events'
+import { PANE, rowCol, maxReading, noteShows, NOTE_MS, sameName, waitPhrase, waitReason, badge, fitLabel, labelCol, machineTitle, machines, maxMeter, nestRows, runCount, shortTitle, parseSections, runCard, shortAge, timeTail, slide, stripAnsi } from '../hooks/panel'
+import { EVENTS_PY, parseEvents } from '../hooks/events'
 import { REPOS_REL, parseBranches, parseCommits, webUrl } from '../hooks/github'
 import { DEFAULT_HUMAN, blocker, clip, doneEvents, isDecision, isHuman, isRunningRow, jobMachine, keyWords, moveItem, nextPrompt, nextReady, parseCaps, parseHuman, parseItem, parseMode, rankTodos, ranked, rowName, shortJob, todoRows } from '../hooks/priority'
 import { fileOf, mainOfGitFile, parseProjects, projectSlug, resolveProject, worktreeCwd } from '../hooks/project'
@@ -721,7 +721,7 @@ test('the panel draws an indeterminate bar without a %, and one compact usage me
   expect(await ui.find({ type: 'Text', text: /so far/ })).toBe(undefined)
   await ui.press({ key: 'open-build-docs' })
   expect(await ui.find({ type: 'Text', text: /so far/ })).toBe(undefined)
-  // At 40 columns the meter ("Max 62% ━━━── 7d", 16) does not fit after the short tabs: its own line, right-aligned.
+  // At 40 columns the meter ("Max 62% ━━━── 7d", 16) does not fit after the tabs: its own line, right-aligned.
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
   const at = texts.indexOf('Max ')
   expect(texts.slice(at - 1, at + 4)).toEqual([' '.repeat(40 - 16), 'Max ', '62% ', '━━━', '── 7d'])
@@ -730,13 +730,13 @@ test('the panel draws an indeterminate bar without a %, and one compact usage me
   // With no step, line two shows the count.
   expect((await ui.find({ type: 'Text', text: /3 of 10 steps/ }))?.text).toBe('3 of 10 steps')
   await ui.unmount()
-  // Tabs are words: short ones in a narrow pane, full ones (45 cells) from 45 columns.
-  expect(texts).toContain('Topo')
+  // All four full tab names fit at 40 columns.
+  expect(texts).toContain('Connectors')
   // 70 columns: the full tabs and the meter share the row, the meter at its right end.
   const wide = await $.ui.mount({ plugin: 'progress-bar', surface: 'terminal', component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 70 } })
   const wt = (await wide.findAll({ type: 'Text' })).map(t => t.text ?? '')
-  expect(wt.indexOf('Max ')).toBeGreaterThan(wt.indexOf('Topology'))
-  expect(wt[wt.indexOf('Max ') - 1]).toBe(' '.repeat(70 - 45 - 16))
+  expect(wt.indexOf('Max ')).toBeGreaterThan(wt.indexOf('Chat'))
+  expect(wt[wt.indexOf('Max ') - 1]).toBe(' '.repeat(70 - 30 - 16))
   await wide.unmount()
 })
 
@@ -990,6 +990,22 @@ test('a fresh shared cache is read, not refreshed', async ($, on) => {
   await ui.unmount()
 })
 
+test('tabs: List, Connectors, GitHub and Chat in order, short names when a badge makes them too wide', async ($, on) => {
+  const files: Record<string, string> = { [SCRIPT]: statusScript(), [FLAG]: 'on\n', [`${HOME}/${CONN_CACHE_REL}`]: `Gmail\tok\nCanva\tauth\n#checked\t${Math.floor((NOW - 60_000) / 1000)}\n` }
+  panelWorld(on, files, DONE_FULL)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const tabs = async (ui: { findAll: (q: { type: string }) => Promise<{ key?: string; text?: string }[]> }) =>
+    (await ui.findAll({ type: 'Button' })).filter(b => /^tab-/.test(b.key ?? '')).map(b => `${b.key}=${b.text}`)
+  const wide = await $.ui.mount({ plugin: 'progress-bar', surface: 'terminal', component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 52 } })
+  expect(await tabs(wide)).toEqual(['tab-list=List', 'tab-connectors=Connectors !1', 'tab-github=GitHub', 'tab-chat=Chat'])
+  await wide.unmount()
+  // "List  Connectors !1  GitHub  Chat" needs 33 columns, so a 30-column pane uses the short names.
+  const narrow = await $.ui.mount({ plugin: 'progress-bar', surface: 'terminal', component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 30 } })
+  expect(await tabs(narrow)).toEqual(['tab-list=List', 'tab-connectors=Conn !1', 'tab-github=Git', 'tab-chat=Chat'])
+  expect(await narrow.find({ type: 'Button', key: 'tab-log' })).toBe(undefined)
+  await narrow.unmount()
+})
+
 test('a to-do action finds its item again when a line was added before the press', async ($, on) => {
   const files: Record<string, string> = { [SCRIPT]: statusScript(), [FLAG]: 'on\n', [TODO_FILE]: '[you]\nreview PR\ncall Sam\n' }
   panelWorld(on, files, DONE_FULL)
@@ -1147,7 +1163,7 @@ test('nesting: one level under a running parent, loops keep their own cards', as
   expect(nestRows(['a', 'b'], meta)).toEqual([{ i: 0, kids: [] }, { i: 1, kids: [] }])
 })
 
-test('events: parsing, unseen errors, log folders and the open-log check', async () => {
+test('events: parsing skips bad lines and reads an unknown level as info', async () => {
   const raw = [
     JSON.stringify({ ts: 100, level: 'error', source: 'x', title: 'X crashed', detail: 'boom', path: '/logs/x.log' }),
     'not json',
@@ -1156,23 +1172,13 @@ test('events: parsing, unseen errors, log folders and the open-log check', async
   ].join('\n')
   const evs = parseEvents(raw)
   expect(evs.map(e => [e.ts, e.level, e.title])).toEqual([[300, 'info', 'Y note'], [200, 'error', 'Z crashed'], [100, 'error', 'X crashed']])
-  expect(evs[2]).toEqual({ ts: 100, level: 'error', source: 'x', title: 'X crashed', detail: 'boom', path: '/logs/x.log' })
-  expect(unseenErrors(evs, 150, 1000)).toBe(1)
-  expect(unseenErrors(evs, 0, 100 + 86_400 + 1)).toBe(1)
-  expect(parseLogDirs('# c\n~/logs/\nrelative\n/srv/jobs\n/\n', HOME)).toEqual([`${HOME}/logs`, '/srv/jobs'])
-  expect(insideDirs(`${HOME}/logs/a.log`, [`${HOME}/logs`])).toBe(true)
-  expect(insideDirs(`${HOME}/logs/../.ssh/id`, [`${HOME}/logs`])).toBe(false)
-  expect(insideDirs(`${HOME}/logsx/a.log`, [`${HOME}/logs`])).toBe(false)
-  expect(insideDirs('/etc/passwd', [`${HOME}/logs`])).toBe(false)
-  expect(insideDirs(`${HOME}/logs/a.log`, [])).toBe(false)
-  expect(evId(evs[0]!)).toMatch(/^300-y-y-note-[0-9a-z]+$/)
-  expect(evId({ ...evs[0]!, title: 'x'.repeat(200) + 'a' })).not.toBe(evId({ ...evs[0]!, title: 'x'.repeat(200) + 'b' }))
-  expect(hhmm(0).length).toBe(5)
+  // An old line's path is dropped: nothing opens it now.
+  expect(evs[2]).toEqual({ ts: 100, level: 'error', source: 'x', title: 'X crashed', detail: 'boom' })
 })
 
 test('events.py is stdlib python, safe to embed, and setup installs it beside group.py', async () => {
   expect(EVENTS_PY.startsWith('#!/usr/bin/env python3')).toBe(true)
-  expect(EVENTS_PY).toContain('log-dirs.txt')
+  expect(EVENTS_PY).not.toContain('log-dirs.txt')
   expect(EVENTS_PY).not.toContain('${')
   expect(EVENTS_PY).not.toContain('linux')
   expect(EVENTS_PY).not.toContain('batch-logs')
@@ -1265,7 +1271,7 @@ test('the panel: titles, ids with badges, unlocks, a nested child, waiting on an
   expect(texts).toContain('waiting on: Child job')
   // The open details never repeat the % or the time left.
   expect(texts.filter(t => /%/.test(t)).every(t => /^\s*\d+%$/.test(t))).toBe(true)
-  // The machine status line stays off the List tab (the Topology tab has it), and is never a DONE row.
+  // The machine status line stays off the List tab, including DONE.
   expect(texts.some(t => /linux ✓|load 1.96/.test(t))).toBe(false)
   // DONE starts folded to one line with its count.
   expect((await ui.find({ type: 'Button', key: 'h-done' }))?.text).toBe('▸ DONE TODAY  3')
@@ -1294,49 +1300,6 @@ test('the panel: titles, ids with badges, unlocks, a nested child, waiting on an
   texts = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
   expect(texts).toContain('no impact reported')
   expect(texts).toContain(`finished ${clock(NOW - 2 * 3_600_000)} · ran 1h00m · machine: Mac`)
-  await ui.unmount()
-})
-
-test('the Log tab: !N unseen errors, counts, filters, detail, open log only inside log folders', async ($, on) => {
-  const S = NOW / 1000
-  const ev = (ts: number, level: string, title: string, extra = {}) => JSON.stringify({ ts, level, source: 'nightly', title, ...extra })
-  const files: Record<string, string> = {
-    [SCRIPT]: statusScript(), [FLAG]: 'on\n',
-    [`${DIR}/log-dirs.txt`]: '~/logs\n',
-    [`${DIR}/events.jsonl`]: [
-      ev(S - 600, 'success', 'Arts done'),
-      ev(S - 300, 'warning', 'Nightly stuck', { detail: 'no progress for 12m' }),
-      ev(S - 60, 'error', 'Nightly crashed', { detail: 'Traceback\nValueError: bad', path: `${HOME}/logs/nightly.log` }),
-      ev(S - 30, 'error', 'Outside path', { path: '/etc/passwd' }),
-      'not json',
-    ].join('\n'),
-    [`${DIR}/.state/log-seen.txt`]: String(S - 100),
-  }
-  const { ran } = panelWorld(on, files, '▾ ▶ RUNNING\n  ◐ job ██░░ 50.0% · 1/2\n')
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'progress-bar', surface: 'terminal', component: 'Pane', requestId: PANE, props: PANE_PROPS })
-  expect((await ui.find({ type: 'Button', key: 'tab-log' }))?.text).toBe('Log !2')
-  await ui.press({ key: 'tab-log' })
-  expect(files[`${DIR}/.state/log-seen.txt`]).toBe(String(S))
-  expect((await ui.find({ type: 'Button', key: 'tab-log' }))?.text).toBe('Log')
-  expect((await ui.find({ type: 'Text', text: /✖ 2 errors/ }))?.text).toBe('✖ 2 errors  ')
-  expect((await ui.find({ type: 'Text', text: /⚠ 1 warning / }))?.text).toBe('⚠ 1 warning  ')
-  expect((await ui.find({ type: 'Text', text: /✓ 1 done/ }))?.text).toBe('✓ 1 done')
-  const rows = async () => (await ui.findAll({ type: 'Button' })).filter(b => /^ev-/.test(b.key ?? ''))
-  expect((await rows()).map(b => b.text ?? '')[0]).toContain('Outside path')
-  const crashed = (await rows()).find(b => /Nightly crashed/.test(b.text ?? ''))!
-  await ui.press({ key: crashed.key! })
-  expect(await ui.find({ type: 'Text', text: /ValueError: bad/ })).toBeDefined()
-  await ui.press({ key: (await ui.find({ type: 'Button', text: /open log/ }))!.key! })
-  expect(ran.some(r => /open$/.test(r.argv[0]!) && r.argv[1] === `${HOME}/logs/nightly.log`)).toBe(true)
-  const outside = (await rows()).find(b => /Outside path/.test(b.text ?? ''))!
-  await ui.press({ key: outside.key! })
-  expect(await ui.find({ type: 'Button', text: /open log/ })).toBe(undefined)
-  expect(ran.some(r => r.argv[1] === '/etc/passwd')).toBe(false)
-  await ui.press({ key: 'lf-warning' })
-  const shown = await rows()
-  expect(shown.length).toBe(1)
-  expect(shown[0]!.text).toContain('Nightly stuck')
   await ui.unmount()
 })
 

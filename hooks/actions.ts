@@ -255,7 +255,6 @@ export async function confirmRun($: EngineInterface, h: string, a: Action): Prom
     try { if ((await $.process.run(argv, { timeoutMs: 20_000 })).exitCode === 0) { opened = name; break } } catch { /* next one */ }
   }
   if (!opened) { $.ui.toast('Could not open a terminal. Copy the command instead.'); return 'failed' }
-  await logEvent($, h, 'info', `Action run in Terminal: ${a.title}`, `Opened in ${opened}.\nRun: ${a.command}`)
   $.ui.toast(a.check ? `Running in ${opened}. It clears once its check passes.` : `Running in ${opened}. Press I ran it when it is done.`)
   try { $.clock.after(RUN_RECHECK, async () => { await autoClear($, h); await readActions($, h) }) } catch { /* the 30 s check still runs */ }
   return 'ran'
@@ -275,8 +274,8 @@ async function saveActions($: EngineInterface, h: string, list: Action[]) {
   await $.fs.write(`${h}/${ACTIONS_REL}`, `${JSON.stringify(keep, null, 1)}\n`)
 }
 
-/** Appends one event to the Log tab's events.jsonl (an append, so group.py's lines are never lost). */
-export async function logEvent($: EngineInterface, h: string, level: 'success' | 'warning' | 'info', title: string, detail = '') {
+/** Appends one event to events.jsonl for the recap (an append, so group.py's lines are never lost). */
+export async function logEvent($: EngineInterface, h: string, level: 'success' | 'warning', title: string, detail = '') {
   const ev: Record<string, unknown> = { ts: Math.floor((await $.clock.now()) / 1000), level, source: 'action', title }
   if (detail) ev.detail = detail.slice(0, 2000)
   try { await $.process.run(['/bin/sh', '-c', 'cat >> "$1"', 'sh', `${h}/${EVENTS_FILE_REL}`], { stdin: `${JSON.stringify(ev)}\n`, timeoutMs: 5000 }) } catch { /* the log is a nicety */ }
@@ -345,10 +344,7 @@ export async function addFromClaude($: EngineInterface, h: string, n: NewAction 
   // The list's key, not the folder's slug: every folder sharing the list (and older builds, by file) sees it.
   const project = n.global ? '' : (n.project || proj.key)
   const r = addAction(await loadActions($, h), { ...n, project }, Math.floor((await $.clock.now()) / 1000), rid())
-  if (r.isNew) {
-    await saveActions($, h, r.list)
-    await logEvent($, h, 'info', `Action needed: ${r.action.title}`, [r.action.why, r.action.command ? `Run: ${r.action.command}` : ''].filter(Boolean).join('\n'))
-  }
+  if (r.isNew) await saveActions($, h, r.list)
   await readActions($, h)
   void popup($, h, r.action, true)
   return r.isNew

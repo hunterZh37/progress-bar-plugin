@@ -5,10 +5,10 @@ import { AWAY_S, GAP_MS, OVERNIGHT_REL, dayOf, snapOf } from './checkpoint'
 import { readChrome, startAccountCheck } from './chrome'
 import { localRows, openLocalPage, parseEntry, portsOf, saveLabel, shellPorts } from './localhost'
 import { connSummary, readConns, refreshConns, resetConns } from './connectors'
-import { EVENTS_REL, LOG_DIRS_REL, SEEN_REL, hhmm, insideDirs, parseEvents, parseLogDirs, unseenErrors } from './events'
+import { EVENTS_REL, parseEvents } from './events'
 import { GH_EVERY, openUrl, openWeb, readGh } from './github'
 import { resolveHome } from './home'
-import { ACTION_PANE, logEvent, canRun, cancelRun, closeAction, confirmRun, copyCommand, cut as cutA, ranIt, readActions, runAction } from './actions'
+import { ACTION_PANE, canRun, cancelRun, closeAction, confirmRun, copyCommand, cut as cutA, ranIt, readActions, runAction } from './actions'
 import { markRead, openLocal, readChannel } from './channel'
 import { PAGE_LINES, bubbleLines, kb, msgRows, pageCount, readChat, selectChannel, sendChat, toggleOpen, when, windowThread } from './chat'
 import { markHandled, readInbox } from './inbox'
@@ -21,8 +21,6 @@ import { NO_ASK, askKeys, askShown, askStale, controlKind, controlOptions, focus
 import type { StopAsk } from './control'
 import type { CtlKind } from './control'
 import { sessionKeyOf } from './route'
-import { DEFAULT_TOPOLOGY, queuesOf, readTopology, renderTopology, resolveMachine } from './topology'
-import type { TopoJob } from './topology'
 import { turnOnStatusLine } from './setup'
 import { parseSaved, sessionLogin, usageFileRel, usageMeterOn } from './usage'
 import { shownEmails } from './privacy'
@@ -31,7 +29,7 @@ import { FEW_STEPS, FILE_FRESH_MS, INLINE_ROWS, STEP_MARK, activeMark, checklist
 import type { StepItem, StepState } from '../types'
 import type { CheckLine } from './render'
 import type { LocalView } from '../types'
-import type { Action, ActionUi, Channel, ChatMsg, ChatState, Checkpoint, ChromeCheck, Conn, Ctl, DoneRec, Ev, GoalArea, Health, Inbox, LogFilter, Meta, Recap, Snap, Todo } from '../types'
+import type { Action, ActionUi, Channel, ChatMsg, ChatState, Checkpoint, ChromeCheck, Conn, Ctl, DoneRec, Ev, GoalArea, Health, Inbox, Meta, Recap, Snap, Todo } from '../types'
 
 // The Status panel: the grouped status line, drawn in a docked pane beside the chat.
 // It runs the plugin's own status line script with PB_FULL=1 every second while the pane is open.
@@ -44,9 +42,8 @@ import type { Action, ActionUi, Channel, ChatMsg, ChatState, Checkpoint, ChromeC
 // RUNNING rows draw as one line per job (short title, a 10-cell bar, %, time left), the bars in one column.
 // Pressing a line opens its card (runCard): id and badge, count, step, facts and what it unlocks, from `title`, `why`
 // and `parent` in its progress file or ~/.claude-progress/titles.txt. A running child shows under its open parent.
-// Six tabs: List (the sections), Connectors (see connectors.ts), GitHub (see github.ts), Log (events.ts), Chat
-// (chat.ts: the secure channel as a chat room, one thread per channel, with a compose field) and Topology
-// (topology.ts: the machines as a tree, what data moves on each branch, and each open machine's jobs).
+// Four tabs: List (the sections), Connectors (connectors.ts), GitHub (github.ts) and Chat (chat.ts: one thread per
+// secure channel, with a compose field).
 // Connector checks run only while the pane is open; GitHub reads only while its tab shows.
 // Overnight recap: `/progress-bar checkpoint` (or checkpoint.py) saves the running jobs. Once you are back (4 h later, or
 // a tick gap over 30 min shows the computer slept) the List tab opens with "While you were away": what finished, failed
@@ -137,8 +134,6 @@ const chromeAtom = atom({ plugin: 'progress-bar', key: 'chrome' } as const, { li
 // The same state localhost.ts writes: what listens on this machine, for the LOCALHOST list.
 const localAtom = atom({ plugin: 'progress-bar', key: 'local' } as const, { listening: [], root: '', at: 0, labels: [], labelsPath: '' } as LocalView)
 const tabAtom = atom({ plugin: 'progress-bar', key: 'tab' } as const, 'list')
-// Topology tab: topology.json and heartbeat health, read each tick while the tab shows.
-const topoAtom = atom({ plugin: 'progress-bar', key: 'topo' } as const, { cfg: DEFAULT_TOPOLOGY, health: {} })
 const ghAtom = atom({ plugin: 'progress-bar', key: 'gh' } as const, { repos: [], sel: 0, at: 0 })
 // Running jobs whose line is open to show its details, by slug.
 const openAtom = atom({ plugin: 'progress-bar', key: 'openCards' } as const, [] as string[])
@@ -154,7 +149,8 @@ const askAtom = atom({ plugin: 'progress-bar', key: 'stopAsk' } as const, NO_ASK
 // that no longer shows.
 let panelBlurAt = 0
 let panelHadFocus = false
-const logAtom = atom({ plugin: 'progress-bar', key: 'log' } as const, { events: [], filter: 'all', open: '', seenAt: 0, dirs: [] } as { events: Ev[]; filter: LogFilter; open: string; seenAt: number; dirs: string[] })
+// The events log (events.ts), for the "While you were away" recap.
+const eventsAtom = atom({ plugin: 'progress-bar', key: 'events' } as const, [] as Ev[])
 const recapAtom = atom({ plugin: 'progress-bar', key: 'recap' } as const, { cp: null, lastTick: 0, open: false } as Recap)
 const inboxAtom = atom({ plugin: 'progress-bar', key: 'inbox' } as const, { checked: 0, items: [] } as Inbox)
 const channelAtom = atom({ plugin: 'progress-bar', key: 'channel' } as const, { items: [] } as Channel)
@@ -168,8 +164,7 @@ const doneAtom = atom({ plugin: 'progress-bar', key: 'done' } as const, {} as Re
 // Neutral until the first poll reads the session's own goal, so no project flashes another project's anchor.
 const goalAtom = atom({ plugin: 'progress-bar', key: 'goal' } as const, projectGoal(''))
 const DIR_REL = '.claude-progress'
-// Holds why the status line was not switched over, once that was logged, so the Log tab says it once, not every
-// session. The panel reads it for its "Turn on status line" line.
+// Holds why the status line was not switched over. The List tab shows it above "Turn on status line".
 export const STATUS_OFF_REL = '.claude-progress/.state/statusline-off'
 
 const firstLine = (t: string) => t.split('\n').map(l => l.trim()).find(Boolean)?.slice(0, 200) ?? ''
@@ -192,27 +187,16 @@ export function statusOffReason(applied: boolean, current: string | undefined): 
     : `The status line was not switched over${current ? ` (it still runs ${current})` : ''}. Another plugin's settings.read hook may run first.`
 }
 
-/** Log it once (the marker absent), clear the marker once it is on again, else nothing. */
-export function statusOffAction(off: string, logged: boolean): 'log' | 'clear' | 'none' {
-  return off && !logged ? 'log' : !off && logged ? 'clear' : 'none'
-}
-
 /**
  * At session start: whether the settings.read hook switched the status line over. Another plugin's settings.read hook
- * that answers first skips it, so the panel then offers "Turn on status line" and the Log tab says why, once.
+ * that answers first skips it. The marker then holds why, and the List tab shows it with "Turn on status line".
  */
 export async function noteStatusLine($: EngineInterface, h: string, applied: boolean, current: string | undefined) {
   if (!h) return
   const off = statusOffReason(applied, current)
   const marker = `${h}/${STATUS_OFF_REL}`
-  const logged = await $.fs.exists(marker).catch(() => false)
-  const act = statusOffAction(off, logged)
-  if (act === 'log') {
-    await logEvent($, h, 'warning', 'Status line not switched over', `${off}\nPress "Turn on status line" in the Status panel, or run /progress-bar setup.`)
-    await $.fs.write(marker, `${off}\n`).catch(() => undefined)
-  } else if (act === 'clear') {
-    await $.process.run(['rm', '-f', marker]).catch(() => undefined)
-  }
+  if (off) await $.fs.write(marker, `${off}\n`).catch(() => undefined)
+  else if (await $.fs.exists(marker).catch(() => false)) await $.process.run(['rm', '-f', marker]).catch(() => undefined)
 }
 
 /** The panel's copy of the status-line-off reason, from the marker noteStatusLine leaves. */
@@ -713,7 +697,7 @@ export function meterText(plan: string | undefined, used: number, asOf: string):
 export const cells = (s: string) => [...s].reduce((a, ch) => a + (ch.codePointAt(0)! >= 0x1f000 ? 2 : 1), 0)
 
 /** Each tab's name in plain words, and a short one for a narrow pane. No emoji anywhere in the panel. */
-export const TAB_NAMES = { list: ['List', 'List'], connectors: ['Connectors', 'Conn'], github: ['GitHub', 'Git'], log: ['Log', 'Log'], chat: ['Chat', 'Chat'], topology: ['Topology', 'Topo'] } as const
+export const TAB_NAMES = { list: ['List', 'List'], connectors: ['Connectors', 'Conn'], github: ['GitHub', 'Git'], chat: ['Chat', 'Chat'] } as const
 
 /** A tab's label: its name (short when `narrow`), then its badge ("!2", "3"). The shown tab is drawn bold. */
 export const tabLabel = (key: keyof typeof TAB_NAMES, _shown: boolean, badge = '', narrow = false) =>
@@ -765,39 +749,12 @@ async function readMeta($: EngineInterface, h: string) {
   if (JSON.stringify(c0.files) !== JSON.stringify(files) || JSON.stringify(c0.paused) !== JSON.stringify(paused)) await update($, ctlAtom, c => ({ ...c, files, paused }))
 }
 
-/** The events log, the time the Log tab was last opened and the log folders. */
+/** The events log, for the recap. */
 async function readEvents($: EngineInterface, h: string) {
-  let raw = '', seen = 0, dirs: string[] = []
+  let raw = ''
   try { raw = String(await $.fs.read(`${h}/${EVENTS_REL}`)) } catch { raw = '' }
-  try { seen = Number(String(await $.fs.read(`${h}/${SEEN_REL}`)).trim()) || 0 } catch { seen = 0 }
-  try { dirs = parseLogDirs(String(await $.fs.read(`${h}/${LOG_DIRS_REL}`)), h) } catch { dirs = [] }
   const events = parseEvents(raw).slice(0, 200)
-  const prev = await read($, logAtom)
-  if (JSON.stringify(prev.events) !== JSON.stringify(events) || prev.seenAt < seen || prev.dirs.join('\n') !== dirs.join('\n')) {
-    await update($, logAtom, l => ({ ...l, events, dirs, seenAt: Math.max(l.seenAt, seen) }))
-  }
-}
-
-/** Opening the Log tab marks every error seen: the "!N" badge and the status line's "✖ N errors" clear. */
-async function markSeen($: EngineInterface, h: string) {
-  const now = Math.floor((await $.clock.now()) / 1000)
-  await update($, logAtom, l => ({ ...l, seenAt: now }))
-  try { await $.fs.write(`${h}/${SEEN_REL}`, String(now)) } catch { /* next open */ }
-}
-
-/** Opens a job's log in the default app, only when it lies inside a folder from log-dirs.txt. */
-export async function openLog($: EngineInterface, path: string, dirs: string[]) {
-  if (!insideDirs(path, dirs)) return
-  try { await $.process.run([(await isDarwin($)) ? 'open' : 'xdg-open', path], { timeoutMs: 5000 }) } catch { /* gone */ }
-}
-
-/** A row's id in the Log tab. */
-/** A stable, unique key for a Log event: readable head plus a hash of the whole event, so long titles never collide. */
-export const evId = (e: Ev) => {
-  const full = `${e.ts}|${e.level}|${e.source}|${e.title}|${e.detail ?? ''}`
-  let h = 5381
-  for (let i = 0; i < full.length; i++) h = ((h << 5) + h + full.charCodeAt(i)) >>> 0
-  return `${`${e.ts}-${slug(e.source)}-${slug(e.title)}`.slice(0, 60)}-${h.toString(36)}`
+  if (JSON.stringify(await read($, eventsAtom)) !== JSON.stringify(events)) await update($, eventsAtom, () => events)
 }
 
 async function readFolded($: EngineInterface, h: string): Promise<string[]> {
@@ -927,23 +884,12 @@ export async function pollPanel($: EngineInterface, h: string) {
   await readInbox($, h)
   await readChannel($, h)
   await readChat($, h)
-  if ((await read($, tabAtom)) === 'log') {
-    const l = await read($, logAtom)
-    if (unseenErrors(l.events, l.seenAt, Math.floor((await $.clock.now()) / 1000))) await markSeen($, h)
-  }
-  if ((await read($, tabAtom)) === 'topology') await readTopo($, h)
   let sid = ''
   try { sid = await $.session.id() } catch { sid = '' }
   await readChrome($, h, sessionKeyOf(sid) || 'main', (await sessionProject($, h)).slug).catch(() => undefined)
   await readConns($, h)
   // Runs on past this poll (claude mcp list can take a minute), so a reload or session end can cut it off: never an unhandled rejection.
   void refreshConns($, h).catch(() => undefined)
-}
-
-/** Reads topology.json and the heartbeat files into the Topology tab's state. */
-async function readTopo($: EngineInterface, h: string) {
-  const t = await readTopology($, h)
-  if (JSON.stringify(await read($, topoAtom)) !== JSON.stringify(t)) await update($, topoAtom, () => t)
 }
 
 async function flip($: EngineInterface, h: string, key: Key) {
@@ -1224,7 +1170,7 @@ export function registerPanel(on: On) {
   })
 }
 
-/** The Status panel's List, Connectors, GitHub, Log, Chat and Topology tabs. */
+/** The Status panel's List, Connectors, GitHub and Chat tabs. */
 async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   {
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -1249,14 +1195,15 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
     const checkBtn = (c: ChromeCheck | null | undefined, key: string) => c
       ? <Box key={`${key}-b`}><Text>{'  '}</Text><Button key={key} plain onPress={() => startAccountCheck($, homeDir, c)}>{'[Check account]'}</Button></Box>
       : null
-    const tab = await read($, tabAtom)
+    const selected = await read($, tabAtom)
+    const tab = Object.hasOwn(TAB_NAMES, selected) ? selected : 'list'
     // Human to-dos ([you], [decisions], .state/human-headings) go to NEEDS YOU on the List tab, the machines' ones stay under TO-DO.
     const human = await read($, humanAtom)
     const isYou = (t: Todo) => isHuman(t.owner, human)
     const openTodos = todos.filter(t => !t.done && !isYou(t)).length
     const width = Math.max(30, e.props.bodyColumns ?? 60)
     const barW = Math.min(20, Math.max(10, width - 30))
-    const { sections: parsed, other, machines: machineLines } = parseSections(lines)
+    const { sections: parsed, other } = parseSections(lines)
     // TO-DO shows only while something is open. Checked-off to-dos go under DONE, so DONE shows if they exist.
     const doneTodos = todos.filter(t => t.done)
     const sections = parsed.filter(s => s.key !== 'todo' || openTodos > 0)
@@ -1413,9 +1360,8 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
     const mach = machines(sections.filter(x => x.key === 'running' || x.key === 'waiting').flatMap(x => x.rows).map(x => runCard(x).name), todos.map(t => t.owner), human)
     const MINI = 10
     const goal = await read($, goalAtom)
-    const topoCfg = (await read($, topoAtom)).cfg
-    // Machine names to leave out of a plain title: the remote hosts, this machine and topology.json's ids and aliases.
-    const hosts = [...new Set([...mach.remote, mach.local, localMachine, ...topoCfg.machines.flatMap(m => [m.id, ...(m.aliases ?? [])])].map(x => x.toLowerCase()).filter(Boolean))]
+    // Leave known machine names out of plain titles.
+    const hosts = [...mach.remote, mach.local, localMachine].map(x => x.toLowerCase())
     const plain = (t: string) => plainTitle(t, hosts)
     // The machine a card names on its own line: the "<Machine>: " that machineTitle put in front, when the plain title has none.
     const machineOf = (full: string, title: string) => { const m = /^([^:]+): (.+)$/.exec(full); return m && m[2]!.toLowerCase() !== full.toLowerCase() && !title.includes(':') ? m[1]! : '' }
@@ -1651,12 +1597,9 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
       return <Text key={`p${i}`} color={key === 'problems' ? 'red' : undefined} dimColor={key === 'done'}>{`  ${row}`}</Text>
     })
 
-    // The tab bar: icons for List, Connectors (with "!N" when N need sign-in or failed), GitHub, Log (with "!N" unseen
-    // errors), Chat (unread count) and Topology. The shown tab adds its name in bold.
+    // Tab badges show connectors that need attention and unread chat messages.
     const badN = conns.list.filter(c => c.kind !== 'ok').length
-    const log = await read($, logAtom)
     const nowS = Math.floor(nowMs / 1000)
-    const unseen = unseenErrors(log.events, log.seenAt, nowS)
     const chat = await read($, chatAtom)
     const chatUnread = chat.msgs.filter(m => m.unread).length
     const sep = (k: string) => <Text key={k}>{'  '}</Text>
@@ -1671,9 +1614,7 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
       tabLabel('list', tab === 'list', '', narrow),
       tabLabel('connectors', tab === 'connectors', badN ? `!${badN}` : '', narrow),
       tabLabel('github', tab === 'github', '', narrow),
-      tabLabel('log', tab === 'log', unseen ? `!${unseen}` : '', narrow),
       tabLabel('chat', tab === 'chat', chatUnread ? String(chatUnread) : '', narrow),
-      tabLabel('topology', tab === 'topology', '', narrow),
     ]
     const tabLabels = tabsWidth(labelsAt(false)) <= width ? labelsAt(false) : labelsAt(true)
     const tabText = (k: string, label: string) => <Text bold={tab === k} color={tab === k ? 'cyan' : undefined} dimColor={tab !== k}>{label}</Text>
@@ -1704,11 +1645,7 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {sep('sep-2')}
         <Button key="tab-github" plain onPress={async () => { await update($, tabAtom, () => 'github'); await readGh($, homeDir) }}>{tabText('github', tabLabels[2]!)}</Button>
         {sep('sep-3')}
-        <Button key="tab-log" plain onPress={async () => { await update($, tabAtom, () => 'log'); await markSeen($, homeDir) }}>{tabText('log', tabLabels[3]!)}</Button>
-        {sep('sep-4')}
-        <Button key="tab-chat" plain onPress={async () => { await update($, tabAtom, () => 'chat'); await readChat($, homeDir) }}>{tabText('chat', tabLabels[4]!)}</Button>
-        {sep('sep-5')}
-        <Button key="tab-topology" plain onPress={async () => { await update($, tabAtom, () => 'topology'); await readTopo($, homeDir) }}>{tabText('topology', tabLabels[5]!)}</Button>
+        <Button key="tab-chat" plain onPress={async () => { await update($, tabAtom, () => 'chat'); await readChat($, homeDir) }}>{tabText('chat', tabLabels[3]!)}</Button>
         {meter && inline ? <Text key="mt-gap">{' '.repeat(Math.max(2, width - tabsW - meter.width))}</Text> : null}
         {meter && inline ? meter.parts : null}
       </Box>
@@ -1821,39 +1758,6 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
       )
     }
 
-    if (tab === 'topology') {
-      // The same running and waiting rows the List tab draws, with each job's title, reads and writes.
-      const topo = await read($, topoAtom)
-      // A DONE row that still has a bar is a job at 100% that still reports (a second pass), so it still runs here.
-      const live = [
-        ...sections.filter(x => x.key === 'running' || x.key === 'waiting').flatMap(x => x.rows.map(row => ({ row, wait: x.key === 'waiting' }))),
-        ...(sections.find(x => x.key === 'done')?.rows ?? []).filter(r => /[█░]/.test(r)).map(r => ({ row: r.replace(/^[✔✓]\s*/, ''), wait: false })),
-      ]
-      const jobs: TopoJob[] = live.map(({ row, wait }) => {
-        const c = runCard(row)
-        const m0 = metaOf(c.name)
-        const ar = areaOf(goal, { area: m0.area, title: m0.title || c.name, why: m0.why, impact: m0.impact, step: c.step })
-        return { name: c.name, title: m0.title || c.name, pct: c.pct, mark: wait ? '⏸' : c.mark === '✔' ? '✔' : c.stuck ? '⚠' : '▶', step: c.step, reads: m0.reads, writes: m0.writes, proc: /\d% CPU\b/.test(row), waitOn: c.waitOn, why: m0.why, area: ar.name }
-      })
-      const self = topo.cfg.self || resolveMachine(topo.cfg, mach.local) || resolveMachine(topo.cfg, localMachine) || topo.cfg.machines.find(m => m.role === 'data')?.id || 'local'
-      const queues = queuesOf(topo.cfg, rankTodos(todos.filter(t => !t.done), running, human).map(t => ({ owner: t.owner, text: t.text })), self, human)
-      // A tree of the machines. A press on a name opens it in the details below (its jobs, services, queued count), a
-      // press on a job opens its reads, writes, step and why. Open keys live in the same open-cards list as the List tab's.
-      const drawn = renderTopology({ cfg: topo.cfg, self, jobs, health: topo.health, queues, extra: mach.remote }, width, openCards)
-      // A name in the tree is its own button, so a row can hold several (one per leaf).
-      const segs = (l: (typeof drawn)[number], i: number) => l.segs.map((sg, k) => sg.press
-        ? <Button key={`tpn-${sg.press}`} plain onPress={() => toggleCard(sg.press!)}><Text color={sg.color} dimColor={sg.dim} bold={sg.bold}>{sg.text}</Text></Button>
-        : <Text key={`tp${i}-${k}`} color={sg.color} dimColor={sg.dim} bold={sg.bold}>{sg.text}</Text>)
-      return (
-        <Box flexDirection="column">
-          {tabBar}
-          {drawn.map((l, i) => l.press
-            ? <Button key={`tpb-${l.press}`} plain onPress={() => toggleCard(l.press!)}>{segs(l, i)}</Button>
-            : <Box key={`tp${i}`}>{segs(l, i)}</Box>)}
-        </Box>
-      )
-    }
-
     if (tab === 'github') {
       const gh = await read($, ghAtom)
       const n = gh.repos.length
@@ -1899,54 +1803,6 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
             <Text key="gh-foot" dimColor>{`\n  click to open on GitHub${repo.commits[0]?.author ? ` · latest by ${repo.commits[0].author}` : ''}`}</Text>,
             <Button key="gh-refresh" plain onPress={() => readGh($, homeDir)}>{'  ↻ refresh'}</Button>,
           ].filter(Boolean)}
-        </Box>
-      )
-    }
-
-    if (tab === 'log') {
-      // Counts for the last 24 h, filters, the newest 40 rows. A press shows a row's detail and, for a log inside a
-      // folder from log-dirs.txt, an "open log" button.
-      const ICONS: Record<string, [string, string]> = { error: ['✖', 'red'], warning: ['⚠', 'yellow'], success: ['✓', 'green'], info: ['•', 'cyan'] }
-      const recent = log.events.filter(ev => nowS - ev.ts < 86_400)
-      const n = (lv: string) => recent.filter(ev => ev.level === lv).length
-      const FILTERS: [LogFilter, string][] = [['all', 'All'], ['error', 'Errors'], ['warning', 'Warnings'], ['success', 'Done']]
-      const shown = log.events.filter(ev => log.filter === 'all' || ev.level === log.filter).slice(0, 40)
-      return (
-        <Box flexDirection="column">
-          {tabBar}
-          <Box key="log-counts">
-            <Text color="red">{`✖ ${n('error')} error${n('error') === 1 ? '' : 's'}  `}</Text>
-            <Text color="yellow">{`⚠ ${n('warning')} warning${n('warning') === 1 ? '' : 's'}  `}</Text>
-            <Text color="green">{`✓ ${n('success')} done`}</Text>
-            <Text dimColor>{'   last 24 h'}</Text>
-          </Box>
-          <Box key="log-filters" marginBottom={1}>
-            {FILTERS.flatMap(([f, label], k) => [
-              k ? <Text key={`lf-gap-${f}`} dimColor>{'  '}</Text> : null,
-              <Button key={`lf-${f}`} plain onPress={() => update($, logAtom, l => ({ ...l, filter: f, open: '' }))}>{`${log.filter === f ? '▌' : ' '}${label}`}</Button>,
-            ]).filter(Boolean)}
-          </Box>
-          {shown.length === 0 && <Text dimColor>{'  Nothing logged yet.'}</Text>}
-          {shown.flatMap((ev, n) => {
-            const id = `${evId(ev)}-${n}`
-            const [icon, color] = ICONS[ev.level] ?? ['•', 'cyan']
-            const canOpen = !!ev.path && insideDirs(ev.path, log.dirs)
-            return [
-              <Button key={`ev-${id}`} plain onPress={() => update($, logAtom, l => ({ ...l, open: l.open === id ? '' : id }))}>
-                <Text color={color}>{`${icon} `}</Text>
-                <Text dimColor>{`${hhmm(ev.ts)}  `}</Text>
-                <Text bold>{ev.title}</Text>
-                {ev.source ? <Text dimColor>{`  ${ev.source}`}</Text> : null}
-              </Button>,
-              ...(log.open === id
-                ? [
-                    ...(ev.detail ?? '').split('\n').filter(Boolean).slice(0, 12).map((d, k) => <Text key={`evd-${id}-${k}`} dimColor>{`     ${k ? '  ' : TIE}${d}`}</Text>),
-                    ev.detail ? null : <Text key={`evd-${id}-none`} dimColor>{`     ${TIE}no details`}</Text>,
-                    canOpen ? <Button key={`evo-${id}`} plain onPress={() => openLog($, ev.path!, log.dirs)}>{'       ↗ open log'}</Button> : null,
-                  ].filter(Boolean)
-                : []),
-            ]
-          })}
         </Box>
       )
     }
@@ -2015,7 +1871,7 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
     ].filter(Boolean)
     let banner: RenderChildren[] = []
     if (cp && recapDue(cp, nowS)) {
-      const r = buildRecap(cp, log.events, lines, meta)
+      const r = buildRecap(cp, await read($, eventsAtom), lines, meta)
       const LOOK: Record<string, [string, string]> = { error: ['✖', 'red'], warning: ['⚠', 'yellow'], running: ['▶', 'green'], waiting: ['⏸', 'yellow'], done: ['✓', 'green'] }
       const all = [...r.errors, ...r.warnings, ...r.running, ...r.waiting, ...r.done]
       const shown = recap.open ? all : all.slice(0, 3)

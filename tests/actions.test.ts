@@ -357,7 +357,7 @@ test('panel Run: confirm writes a 0700 script with the exact command, AppleScrip
   expect(term[0]!.argv).toEqual(['osascript', ...GHOSTTY_SCRIPT.flatMap(l => ['-e', l]), path])
   expect(term[0]!.argv.some(y => y.includes('gh auth status'))).toBe(false)
   expect(ran.some(x => x.argv.some(y => y.includes('tell application "Terminal"')))).toBe(false)
-  const ev = files[`${P}/events.jsonl`] ?? ''
-  expect(ev).toContain('Action run in Terminal: Say hello')
+  // Opening a terminal logs no event. The toast says where it runs.
+  expect(files[`${P}/events.jsonl`]).toBe(undefined)
   expect(parseActions(files[AF]!)[0]!.status).toBe('open')
 })

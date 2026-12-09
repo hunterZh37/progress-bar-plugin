@@ -123,9 +123,9 @@ class Group(unittest.TestCase):
         self.assertTrue(any('build' in l for l in out))
         self.assertTrue(any('inboxer' in l for l in out))
 
-    def test_goal_and_topology_data_rows_are_dropped(self):
-        out = self.run_('▶ goal working · 2m\n▶ topology working · 1m\n▶ goals-review ████░░░░ 40.0% · 2/5\n')
-        self.assertFalse(any(re.search(r'\b(goal|topology)\b', l) for l in out))
+    def test_goal_data_row_is_dropped(self):
+        out = self.run_('▶ goal working · 2m\n▶ goals-review ████░░░░ 40.0% · 2/5\n')
+        self.assertFalse(any(re.search(r'\bgoal\b', l) for l in out))
         self.assertTrue(any('goals-review' in l for l in out))
 
     def test_helper_healthy_is_a_machine_line_not_a_done_row(self):
@@ -746,41 +746,13 @@ class Events(unittest.TestCase):
             g(T0 + m * 60)
         self.assertEqual([e for e in self.events() if e['level'] == 'warning'], [])
 
-    def test_stopped_row_whose_log_ends_done_is_a_success(self):
-        self.write('log-dirs.txt', self.logs + '\n')
-        self.write('.state/log-scan.stamp', '')  # no background scan: this test scans by hand
-        self.write('label-20260101-1200.log', '  8/9 batches\n  9/9 batches\ndone (cli): 135 orgs\n', self.logs)
-        self.write('crashy-20260101-1200.log', '  3/9 batches\n', self.logs)
-        out = [strip_links(l) for l in self.g.main(io.StringIO('■ stopped label ████ 9/9 batches\n■ stopped crashy ██░░ 3/9 batches\n'), T0)]
-        self.assertEqual(out, ['▾ ✖ PROBLEMS', '  ■ stopped crashy ██░░ 3/9 batches', '▾ ✔ DONE', '  label ████ 9/9 batches'])
-        got = sorted((e['level'], e['title']) for e in self.events())
-        self.assertEqual(got, [('error', 'crashy: problem'), ('success', 'label done')])
-
-    def test_a_finish_seen_by_the_scanner_and_the_grouper_logs_once(self):
-        self.write('log-dirs.txt', self.logs + '\n')
-        self.write('.state/log-scan.stamp', '')  # no background scan: this test scans by hand
-        self.write('train-20260101-1200.log', '  1/2\n  2/2\ndone (cli)\n', self.logs)
-        self.ev.scan()
-        self.g.main(io.StringIO('▶ train ██░░ 1/2\n'), T0)
-        self.ev.forget('done:train')  # running again: its next finish logs again
-        self.g.main(io.StringIO('✔ train ████ 2/2\n'), T0 + 60)
-        self.ev.scan()  # same finish line already read: nothing new
-        with open(os.path.join(self.logs, 'train-20260101-1300.log'), 'w') as f:
-            f.write('  2/2\n')
-        self.ev.scan()  # a second log of the same finished job: the grouper's key already holds it
-        self.assertEqual([e['title'] for e in self.events() if e['level'] == 'success'], ['train done', 'train done'])
-
-    def test_summary_counts_unseen_errors_and_the_log_seen_file_clears_them(self):
+    def test_summary_counts_problem_rows_never_error_events(self):
         now = time.time()
         self.ev.emit('error', 'a', 'A crashed', ts=now - 60)
-        self.ev.emit('error', 'b', 'B crashed', ts=now - 30)
-        self.ev.emit('error', 'c', 'Old crash', ts=now - 2 * 86400)
         self.ev.emit('warning', 'd', 'D stuck', ts=now - 10)
-        self.assertIn('✖ 2 errors', self.g.main(io.StringIO(''), now, summary=True)[0])
-        self.write('.state/log-seen.txt', str(int(now - 45)))
-        self.assertIn('✖ 1 error ·', self.g.main(io.StringIO(''), now, summary=True)[0])
-        self.write('.state/log-seen.txt', str(int(now)))
-        self.assertNotIn('error', self.g.main(io.StringIO(''), now, summary=True)[0])
+        line = self.g.main(io.StringIO(''), now, summary=True)[0]
+        self.assertNotIn('error', line)
+        self.assertIn('✖ 1 problems', self.g.main(io.StringIO('✖ error deploy · 1m\n'), now, summary=True)[0])
 
     def test_emit_keeps_the_newest_lines(self):
         self.ev.CAP = 5
@@ -791,57 +763,20 @@ class Events(unittest.TestCase):
     def test_add_from_the_command_line(self):
         p = os.path.join(self.lib, 'events.py')
         env = dict(os.environ, PROGRESS_DIR=self.root)
+        # An old caller's path argument is ignored.
         subprocess.run([sys.executable, p, 'add', 'success', 'build', 'Build done', 'all 5 steps', '/x.log'], env=env, check=True)
         e = self.events()[0]
-        self.assertEqual((e['level'], e['source'], e['title'], e['detail'], e['path']), ('success', 'build', 'Build done', 'all 5 steps', '/x.log'))
-        self.assertEqual(subprocess.run([sys.executable, p, 'unseen'], env=env, capture_output=True, text=True).stdout.strip(), '0')
+        self.assertEqual(e, {'ts': e['ts'], 'level': 'success', 'source': 'build', 'title': 'Build done', 'detail': 'all 5 steps'})
+        self.assertEqual(subprocess.run([sys.executable, p, 'scan'], env=env, capture_output=True, text=True).returncode, 2)
 
-    def test_no_log_folders_means_no_scan(self):
-        self.assertFalse(self.ev.due())
-        self.write('log-dirs.txt', '# none here\n/does/not/exist\n')
-        self.assertFalse(self.ev.due())
-
-    def test_scan_errors_signals_limits_and_finishes_from_where_it_stopped(self):
-        self.write('log-dirs.txt', '# folders\n' + self.logs + '/\n')
-        self.assertTrue(self.ev.due())
-        self.assertFalse(self.ev.due())  # rate limited
-        old = os.path.join(self.logs, 'label-20260101-1200.log')
-        self.write('label-20260101-1200.log', '  1/9 batches\nTraceback (most recent call last):\n  File "x.py"\nsubprocess.CalledProcessError: died with <Signals.SIGTERM: 15>.\n', self.logs)
-        self.write('label-20260101-1300.log', '  2/9 batches\n', self.logs)
-        self.write('crash.log', 'start\nTraceback (most recent call last):\n  File "y.py", line 3\nValueError: bad\nrate limit hit, waiting\n', self.logs)
-        self.write('ok.log', 'step\n  4/4\n', self.logs)
-        past = time.time() - 300
-        for f in os.listdir(self.logs):
-            os.utime(os.path.join(self.logs, f), (past, past))
-        self.ev.scan()
-        got = {(e['source'], e['level'], e['title']) for e in self.events()}
-        self.assertEqual(got, {
-            ('label', 'warning', 'label stopped (restart or kill)'),
-            ('crash', 'error', 'crash crashed'),
-            ('crash', 'warning', 'crash: usage limit or billing'),
-            ('ok', 'success', 'ok done'),
-        })
-        stopped = next(e for e in self.events() if e['level'] == 'warning' and e['source'] == 'label')
-        self.assertTrue(stopped['detail'].startswith('resumed in label-20260101-1300.log'))
-        self.assertEqual(stopped['path'], old)
-        n = len(self.events())
-        self.ev.scan()
-        self.assertEqual(len(self.events()), n)  # offsets: nothing read twice
-        with open(old, 'a') as f:
-            f.write('ERROR: disk full\n')
-        self.ev.scan()
-        self.assertEqual(self.events()[-1]['title'], 'label: error')
-        self.assertEqual(self.ev.log_of('label'), old)
-
-    def test_grouper_starts_a_scan_when_due(self):
+    def test_log_folders_are_never_scanned(self):
         self.write('log-dirs.txt', self.logs + '\n')
         self.write('x.log', 'ERROR boom\n', self.logs)
-        self.g.main(io.StringIO(''), time.time())
-        for _ in range(50):
-            if self.events():
-                break
-            time.sleep(0.1)
-        self.assertEqual(self.events()[0]['title'], 'x: error')
+        self.write('label.log', '  9/9 batches\ndone\n', self.logs)
+        out = [strip_links(l) for l in self.g.main(io.StringIO('■ stopped label ████ 9/9 batches\n'), time.time())]
+        self.assertEqual(out, ['▾ ✖ PROBLEMS', '  ■ stopped label ████ 9/9 batches'])
+        time.sleep(0.3)
+        self.assertEqual([(e['level'], e['title']) for e in self.events()], [('error', 'label: problem')])
 
 
 class Checkpoint(unittest.TestCase):

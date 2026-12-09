@@ -38,12 +38,11 @@ export type ChromeView = { line: string; tone: 'ok' | 'warn' | 'dim'; warn: stri
 export type StopAsk = { key: string; at: number; load: string }
 export type Ctl = { files: Record<string, { command?: string; pid?: number; ports?: number[] }>; paused: Record<string, number> }
 /** Status panel: the tab shown. */
-export type Tab = 'list' | 'connectors' | 'github' | 'log' | 'chat' | 'topology'
+export type Tab = 'list' | 'connectors' | 'github' | 'chat'
 
 /** Status panel: a job's plain-language title, what it unlocks and its parent job's slug, from its progress file or titles.txt. */
-/** `reads` and `writes`: what the job reads and writes, for the Topology tab's flows. */
 /** `steps`: the job's checklist in order, each with its state resolved from the file (explicit, else from `done`). */
-export type Meta = { title?: string; why?: string; parent?: string; reads?: string; writes?: string; area?: string; impact?: string; steps?: StepItem[] }
+export type Meta = { title?: string; why?: string; parent?: string; area?: string; impact?: string; steps?: StepItem[] }
 /** One checklist item's state: finished, the current one, still to do, skipped or failed. */
 export type StepState = 'done' | 'active' | 'todo' | 'skipped' | 'failed'
 /** One item of a job's step checklist. `note`: the item's own dim text, never the job's `step`. */
@@ -59,14 +58,10 @@ export type Goal = { anchor: string; areas: GoalArea[] }
 export type DoneRec = { slug: string; title: string; why?: string; impact: string[]; area?: string; step?: string; started?: number; finished: number; machine: string; session?: string; kind: 'job' | 'agent' }
 /** Status panel: slugs of the running jobs whose line is open to show its details. */
 export type OpenCards = string[]
-/** Log tab: an event's level. */
+/** Events log: an event's level. */
 export type Level = 'error' | 'warning' | 'success' | 'info'
-/** Log tab: one line of ~/.claude-progress/events.jsonl. `ts` is epoch seconds. */
-export type Ev = { ts: number; level: Level; source: string; title: string; detail?: string; path?: string }
-/** Log tab: the filter shown. */
-export type LogFilter = 'all' | 'error' | 'warning' | 'success'
-/** Log tab: events newest first, the filter, the id of the row showing its detail, when the tab was last opened (epoch s) and the log folders from log-dirs.txt. */
-export type Log = { events: Ev[]; filter: LogFilter; open: string; seenAt: number; dirs: string[] }
+/** Events log: one line of ~/.claude-progress/events.jsonl, for the recap and auto-next. `ts` is epoch seconds. */
+export type Ev = { ts: number; level: Level; source: string; title: string; detail?: string }
 
 /** GitHub tab: one local branch, ahead/behind its upstream. */
 export type Branch = { name: string; current: boolean; ahead: number; behind: number }
@@ -104,17 +99,8 @@ export type Action = { id: string; title: string; command?: string; why: string;
 /** Action needed: the in-app popup's state. `confirm` is the id waiting on "Run this in <term>?", `term` the terminal it names, `failId` and `fail` the action whose check still fails and what to show. */
 export type ActionUi = { confirm: string; term: string; failId: string; fail: string }
 
-/** Topology tab: one machine of topology.json. `status`: its heartbeat file in ~/.claude-progress/.lines (hooks/topology.ts). */
-export type TopoMachine = { id: string; ip?: string; role?: 'data' | 'compute'; aliases?: string[]; about?: string[]; status?: string }
-/** Topology tab: an outside service, shown while a running job matches `match` (a regex, any case). `from`: the machine that calls it. */
-export type TopoService = { name: string; match: string; from?: string }
-/** Topology tab: ~/.claude-progress/topology.json. `self`: this machine's id when the to-do headings do not say it. */
-export type TopoConfig = { self?: string; dbRole?: string; machines: TopoMachine[]; services: TopoService[] }
-export type TopoHealth = { state: 'online' | 'offline' | 'unknown'; load?: string; note?: string }
-export type Topo = { cfg: TopoConfig; health: Record<string, TopoHealth> }
-
 declare module 'claude-code' {
   interface PluginState {
-    'progress-bar': { folded: Folded; lines: Lines; todos: Todo[]; human: string[]; project: Project; menuFor: MenuFor; conns: Conns; tab: Tab; gh: Gh; meta: Record<string, Meta>; log: Log; openCards: OpenCards; recap: Recap; inbox: Inbox; channel: Channel; chat: ChatState; actions: Action[]; actionUi: ActionUi; health: Health; done: Record<string, DoneRec>; topo: Topo; goal: Goal; chrome: ChromeView; ctl: Ctl; stopAsk: StopAsk; local: LocalView }
+    'progress-bar': { folded: Folded; lines: Lines; todos: Todo[]; human: string[]; project: Project; menuFor: MenuFor; conns: Conns; tab: Tab; gh: Gh; meta: Record<string, Meta>; events: Ev[]; openCards: OpenCards; recap: Recap; inbox: Inbox; channel: Channel; chat: ChatState; actions: Action[]; actionUi: ActionUi; health: Health; done: Record<string, DoneRec>; goal: Goal; chrome: ChromeView; ctl: Ctl; stopAsk: StopAsk; local: LocalView }
   }
 }

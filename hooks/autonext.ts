@@ -114,7 +114,7 @@ async function runningRows($: EngineInterface, dir: string, now: number): Promis
 }
 
 /** Data files in the progress folder, never jobs. */
-const PROGRESS_DATA = new Set(['inbox', 'actions', 'max-usage', 'channels', 'topology', 'goal'])
+const PROGRESS_DATA = new Set(['inbox', 'actions', 'max-usage', 'channels', 'goal'])
 
 /** mkdir as a lock: true when this call made the folder. */
 async function claim($: EngineInterface, path: string): Promise<boolean> {

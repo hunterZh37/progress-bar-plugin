@@ -112,13 +112,11 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
-def event(level, title, detail='', path=''):
-    """One line in events.jsonl (the Log tab). Never message content, never keys or tokens."""
+def event(level, title, detail=''):
+    """One line in events.jsonl, for the overnight recap. Never message content, never keys or tokens."""
     row = {'ts': now(), 'level': level, 'source': 'channel', 'title': clean(title, 160)}
     if detail:
         row['detail'] = clean(detail, 400)
-    if path:
-        row['path'] = path
     try:
         os.makedirs(os.path.dirname(EVENTS), exist_ok=True)
         with open(EVENTS, 'a', encoding='utf-8') as f:
@@ -519,7 +517,6 @@ def peer_doc(c, name, ch, login):
     if login not in pins:
         pins[login] = fp
         save_conf(c)
-        event('info', 'Channel ' + name + ': pinned the key of ' + login, 'fingerprint ' + pretty_fp(fp))
     elif pins[login] != fp:
         raise Fail('the key of ' + login + ' changed (pinned ' + pretty_fp(pins[login]) + ', now ' + pretty_fp(fp) + '). Refusing. If ' + login + ' really made new keys, run leave and join again.')
     return doc
@@ -843,7 +840,6 @@ def poll_all(force):
                     rec.append(item)
                     new.append(item)
                     index_add([index_entry(item['id'], name, 'in', header, dest)])
-                    event('info', 'Message from ' + name + ': ' + item['filename'], 'verified and decrypted', dest)
                 except Fail as e:
                     errors.append(name + ': ' + str(e))
                     event('error', 'Channel ' + name + ': rejected a message', clean(str(e), 300))
@@ -884,7 +880,6 @@ def cmd_leave(args):
     shutil.rmtree(os.path.join(REPOS, name), ignore_errors=True)
     del c['channels'][name]
     save_conf(c)
-    event('info', 'Left channel ' + name)
     full = ch['owner'] + '/' + ch['repo']
     tail = ('To delete the repo too: gh repo delete ' + full) if ch['role'] == 'owner' else ('To drop your access too: gh api -X DELETE repos/' + full + '/collaborators/' + ch['me'])
     return 'Left "' + name + '". Received files stay in ' + os.path.join(CH, name) + '.\n' + tail

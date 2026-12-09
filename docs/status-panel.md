@@ -1,6 +1,6 @@
 # Status panel
 
-The docked Status panel: the List tab, running cards, done rows, servers, stop and pause, the Log, Connectors and GitHub tabs, and folding.
+The docked Status panel: the List tab, running cards, done rows, servers, stop and pause, the Connectors and GitHub tabs, the events log, and folding.
 
 ## Goal view
 
@@ -16,7 +16,7 @@ The List tab reads in a few seconds: status first, then what needs you, then the
 - **DONE starts folded** to one line, `▸ DONE TODAY  15`. Press it to open it for this session. Open, each job is one line in normal weight, its outcome first, the finish time dim at the right edge. DONE shows the latest 5, then `+N more`, then checked-off to-dos folded to one dim line (see **Done rows**).
 - **Gutter:** the status mark (`◐ ⏸ ✓ ⚠ ✖ ○ ↳`) sits in one column and the title in the next.
 - **Plain titles:** the title is the improvement, with its machine left out (`Server-1 orders backfill` reads `Orders backfill`).
-- **Machines:** the helper machine lines live on the Topology tab, not the List tab.
+- **Machines:** helper machine lines (`machine <host> ...`) stay off the panel. The full status line shows them after RUNNING.
 - **No emoji:** the panel and status line use words and single-width symbols only (`✓ ▸ ▾ ◐ ━ ┄ ⏸ ▶ ○ ·`), so every terminal draws them the same. No semicolons or em dashes in its copy.
 
 ### Per-project goals
@@ -44,7 +44,7 @@ Each project has its own goal: `~/.claude-progress/goals/<project>.json`, where 
 On by default. Shows the full groups in a docked pane named **Status**, and shrinks the status line to one summary line. `/progress-bar panel off` turns it off, `/progress-bar panel on` back on.
 
 ```
-List  Connectors  GitHub  Log  Chat  Topology
+List  Connectors  GitHub  Chat
 
 1 running · 3 needs you · 1 done today · Chrome: Work · you@work.example · this Mac
 
@@ -63,10 +63,10 @@ NEEDS YOU  3
 The status line then reads:
 
 ```
-▶ 2 running · ⚠ 1 stuck · ✖ 1 error · ☐ 3 to-do · full view in the Status panel
+▶ 2 running · ⚠ 1 stuck · ✖ 1 problems · ☐ 3 to-do · full view in the Status panel
 ```
 
-`✖ N errors` shows only while the Log tab has unseen errors.
+`✖ N problems` counts the rows under PROBLEMS.
 
 - **Runs the script:** the panel runs `~/.claude/progress-bar/statusline.sh` with `PB_FULL=1` every second while it is open. The first session writes that script, and `panel on` refreshes it and `group.py` and keeps your chained status line.
 - **Never blank:** when the script fails, or prints nothing but an error, the panel shows the reason (for example `Status script failed (exit 1): <first stderr line>`). A pane that cannot draw says why instead of nothing.
@@ -74,9 +74,9 @@ The status line then reads:
 - **On by default:** the first session writes `~/.claude-progress/.state/panel-on`. With that file the pane opens at session start and the status line prints the summary. `panel off` deletes it, writes `.state/panel-off` so the default never turns it back on, and closes the pane. `panel on` undoes that. With **Open the Status panel** off in `/config`, nothing is written and `/progress-bar` opens it once.
 - **To-do menu:** click a to-do (under TO-DO, or your own under NEEDS YOU) for Done, Up, Down, Start (a ready machine item), Delete or Move back to to-do (a checked-off one). It edits this project's list, on the line that still holds that item's text, so a line added since the panel drew never hits the wrong item. TO-DO lists open items only. Checked-off ones move to DONE, after finished jobs, folded to one dim line, `▸ 15 checked-off to-dos`, and count there.
 - **Rows:** clustered by area (see **Goal view**). To-dos one per line under each machine (yours under NEEDS YOU), running jobs a line and a dim step line each, a press opening the details (see **Running cards**), done jobs one line each with their impact and finish time (see **Done rows**).
-- **Tied lines:** every dim line under a row starts with a dim `⎿ `, as Claude Code ties a command's output to it. Only the first line under a row gets it, the next ones line up under its text, and wrapped text indents under the text, not under `⎿`. This covers running and waiting rows, open cards (their step checklist too), open DONE rows, `waits for` to-do lines, recap and inbox lines, Log details and Connectors accounts. One-line rows (LOCALHOST, to-dos) have none.
+- **Tied lines:** every dim line under a row starts with a dim `⎿ `, as Claude Code ties a command's output to it. Only the first line under a row gets it, the next ones line up under its text, and wrapped text indents under the text, not under `⎿`. This covers running and waiting rows, open cards (their step checklist too), open DONE rows, `waits for` to-do lines, recap and inbox lines and Connectors accounts. One-line rows (LOCALHOST, to-dos) have none.
 - **Status line on:** after **▶ Turn on status line**, the answer (`Status line on: ...`) shows for 3 minutes, then clears.
-- **Tabs:** words, `List  Connectors  GitHub  Log  Chat  Topology`. The shown tab is bold cyan, the others dim. Connectors adds `!N` when N need attention (`Connectors !2`), Log adds `!N` for unseen errors, Chat adds the unread count (`Chat 3`). In a pane too narrow for the full names they shorten to `List  Conn  Git  Log  Chat  Topo`. **List** (the default) shows the goal view above. **Connectors** shows your connectors, **GitHub** your repos, **Log** the events log, **Topology** your machines.
+- **Tabs:** four words, `List  Connectors  GitHub  Chat`. The shown tab is bold cyan, the others dim. Connectors adds `!N` when N need attention (`Connectors !2`), Chat adds the unread count (`Chat 3`). In a pane too narrow for the full names and badges they shorten to `List  Conn  Git  Chat`. **List** (the default) shows the goal view above. **Connectors** shows your connectors, **GitHub** your repos and **Chat** your channel messages.
 
 ## Done rows
 
@@ -130,7 +130,7 @@ A RUNNING row with something to control ends with a dim `[x]`. Press it for `Can
 - **Progress-file job without a `pid`:** Stop writes `"stopped": true, "stoppedAt": <ms>` into its file. The row moves to DONE as `stopped by you`. Scripts should read their file before each write and quit when `stopped` is true.
 - Rows with nothing to control (another machine's jobs, rows with no file here) show no `[x]`.
 - **Safety:** only processes this plugin recorded: its own background shells (by their exact command, started by Claude, never a look-alike in your terminal) and `pid`s from progress files. Never pid 1, the panel's own process or Claude, never another user's process. A job's pid must still hold its `cmd` and must have started before the job (a reused pid did not).
-- Each stop, pause and resume is logged in the Log tab (`Stopped <title>`). Paused rows are kept in `~/.claude-progress/.state/paused.json`.
+- Each stop, pause and resume shows a toast (`Stopped <title>`). Paused rows are kept in `~/.claude-progress/.state/paused.json`.
 
 ## Running cards
 
@@ -191,7 +191,7 @@ Waiting (blocked) jobs draw no bar: `⏸ <title>`, then a dim line with why it w
 - **Watchers fold in:** a waiting agent whose name says `watcher`, `watch` or `monitor`, and whose other words name a running job (`Mac import watcher` and `mac-import-2021-23`), leaves WAITING. Its job's card says `watched by Mac import watcher`.
 
 ```
-List  Connectors  GitHub  Log  Chat  Topology          Max 62% ━━━── 7d
+List  Connectors  GitHub  Chat                         Max 62% ━━━── 7d
 
 2 running · 1 needs you
 
@@ -220,7 +220,7 @@ NEEDS YOU  1
   - **Plan name:** `claude auth status` gives the plan, so the meter reads `Team`, `Pro` and so on. No token is read.
   - **Failure:** offline or logged out, the old reading stays and nothing is shown.
 - **Count:** the RUNNING header counts top-level lines and notes nested ones, as `RUNNING  4 (+3 sub-jobs)`.
-- **Machine:** left out of the line (`Server-1 orders backfill` reads `Orders backfill`). The opened card names it on its own line, `machine: Server-1`. Remote machines come from `<host>: name` rows, the to-do headings and topology.json. The local one is the `[mac]` or `[local]` heading.
+- **Machine:** left out of the line (`Server-1 orders backfill` reads `Orders backfill`). The opened card names it on its own line, `machine: Server-1`. Remote machines come from `<host>: name` rows and the to-do headings. The local one is the `[mac]` or `[local]` heading.
 - **Line:** a mark, the bold title, a 10-cell bar and the percent, then time left (`59m left`), a yellow `⚠ stuck Nm`, `waiting on X`, `paused`, a run time or `just finished`, cut to what is left. Under it the step (or count) and run time, one dim line cut with `…`.
 - **Run time:** from the job's real start: `startedAt` in its progress file, else the file's birth time, else when the plugin first saw it (kept in `~/.claude-progress/.state/job-track.json`). Never from the file's last write.
 - **Time left:** a reported time left wins. An item count (over 20) gets one from its rate: items done since the plugin first saw it over the time since (once that is 5 minutes old), else a rate in its step (`7,196/h`), else its average since a known start. A job of 20 steps or fewer gets no estimate, since its steps take uneven time and no estimate beats a wrong one.
@@ -238,48 +238,30 @@ NEEDS YOU  1
 - **Usage meter:** one shared meter on the tab row (or above it in a narrow pane), from a row detail `7d N%` or `Max 7-day used N%` (the highest one). Green under 50%, yellow under 80%, red above.
 - **Done at 100%:** a row that reached 100% but still reports shows under DONE as one dim line, `✓ <title>  finishing · 7/7`, without a bar.
 
-## Log tab
+## Events log
 
-The **Log** tab of the Status panel lists what happened to your jobs, newest first.
+`~/.claude-progress/events.jsonl` records what happened to your jobs. The panel has no tab for it. The overnight recap (see [overnight-recap.md](overnight-recap.md)) shows its finishes, errors and warnings since the checkpoint, and auto-next (see [todos.md](todos.md)) starts the next to-do on each `<job> done`.
 
-```
- List  │   Connectors  │   GitHub  │  ▌Log
-
-✖ 1 error  ⚠ 1 warning  ✓ 3 done   last 24 h
-▌All   Errors   Warnings   Done
-
-✖ 14:02  Nightly import crashed  nightly-import
-     Traceback (most recent call last):
-     ValueError: bad row 1204
-     ↗ open log
-⚠ 13:40  Train the model stopped (restart or kill)  train
-✓ 13:12  Docs site done  docs-site
-```
-
-- **Counts and filters:** errors, warnings and finishes from the last 24 hours. Filter by All, Errors, Warnings or Done. The newest 40 rows show.
-- **Rows:** press one to show its detail (up to 12 lines). `↗ open log` shows only for a log file inside one of your log folders, and opens it with `open` (macOS) or `xdg-open`.
-- **Unseen errors:** errors from the last 24 hours logged since you last opened the tab show as `!N` on its label and `✖ N errors` in the one-line status line. Opening the tab clears both (it writes `~/.claude-progress/.state/log-seen.txt`).
 - **From the grouper:** a job that moves to DONE (success), a job stuck for the first time (warning) and a PROBLEMS row (error), each logged once. A lock keeps several status lines from logging the same event at the same moment. A parent waiting on a child is not logged as stuck. An agent that has handed its report back leaves WAITING.
-- **From your logs (optional):** list folders in `~/.claude-progress/log-dirs.txt`, one per line (`~` works, `#` starts a comment). None by default. At most every 30 seconds, `events.py scan` reads each `*.log` there changed in the last 24 hours, from where it stopped last time. It logs a Python traceback or an `ERROR` line as an error, a run ended by `SIGTERM` or `SIGKILL` as a warning `stopped (restart or kill)` with `resumed in <newer log>` when a newer log of the same job made progress, a rate limit or billing line as a warning (at most every 30 minutes per log), and a finish (`N/N` or a line starting `done` or `finished`) as a success. A log named `job-20260101-1200.log` belongs to job `job`.
-- **No false alarms:** one finish logs once, whether the scanner or the grouper sees it first. A `■ stopped` row whose log ends with a finish line counts as done. A watched job whose log changed in the last 2 minutes counts as running, whatever process wrote it. `starting` is a step, not part of a job's name, and a job last seen starting with no progress is never logged as done.
-- **Your own events:** `python3 ~/.claude/progress-bar/events.py add <level> <source> <title> [detail] [path]`, or append one line to the file yourself.
+- **No false alarms:** a watched job whose log changed in the last 2 minutes counts as running, whatever process wrote it. `starting` is a step, not part of a job's name, and a job last seen starting with no progress is never logged as done.
+- **Actions and the secure channel:** a closed action (done or skipped) and a channel invite, join, send or rejected message log one line each.
+- **Your own events:** `python3 ~/.claude/progress-bar/events.py add <level> <source> <title> [detail]`, or append one line to the file yourself.
 
 ### Events format
 
-`~/.claude-progress/events.jsonl`, one JSON object per line. Only the newest 2,000 lines are kept.
+One JSON object per line. Only the newest 2,000 lines are kept.
 
 ```json
-{"ts": 1767225600, "level": "error", "source": "nightly-import", "title": "Nightly import crashed", "detail": "Traceback ...", "path": "/Users/me/logs/nightly-import.log"}
+{"ts": 1767225600, "level": "error", "source": "nightly-import", "title": "Nightly import crashed", "detail": "Traceback ..."}
 ```
 
 | Field | Does |
 | --- | --- |
 | `ts` | Epoch seconds |
-| `level` | `error`, `warning`, `success` or `info` (anything else reads as `info`) |
+| `level` | `error`, `warning`, `success` or `info` (anything else reads as `info`). The recap shows `success`, `error` and `warning` |
 | `source` | The job id or progress-file slug |
-| `title` | A few plain words |
-| `detail` | Optional. More lines, shown when the row is pressed |
-| `path` | Optional. The log file, for `↗ open log` |
+| `title` | A few plain words. A success titled `<job> done` triggers auto-next |
+| `detail` | Optional. More lines. The recap shows the first |
 
 ## Connectors
 

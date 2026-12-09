@@ -34,7 +34,7 @@ import { SESSION_LIVE_MS, SWEEP_EVERY_MS, STALE_FILE_MS, archivePath, forkLinesR
 
 const WATCH = '.watch.json'
 // Data files in ~/.claude-progress that are never jobs.
-const DATA_FILES = new Set(['inbox', 'actions', 'max-usage', 'channels', 'topology', 'goal'])
+const DATA_FILES = new Set(['inbox', 'actions', 'max-usage', 'channels', 'goal'])
 const MAX_LOG = 4 * 1024 * 1024 // bigger logs are read from their last 4 MB
 
 /** A row for one watch file, or null when its log is missing or the job is long over. */
@@ -1278,7 +1278,7 @@ export const register: Register = (on, options) => {
     // This session's own job names the work: its title titles the turn row of a later turn that does not report.
     if (!e.agentId) { if (i.finished === true) setReportTitle('', 0); else if (str(i.title) || str(i.label)) setReportTitle(str(i.title) || str(i.label) || '', await $.clock.now()) }
     // The calling subagent's id goes in the file, so its transcript keeps the row alive however the file is named.
-    const text = await writeReport($, await resolveHome($), { agent: e.agentId, title: str(i.title) ?? '', label: str(i.label), done: num(i.done), total: num(i.total), step: str(i.step), why: str(i.why), parent: str(i.parent), slug: str(i.slug), reads: str(i.reads), writes: str(i.writes), impact: str(i.impact), area: str(i.area), finished: i.finished === true, expectMinutes: num(i.expect_minutes) ?? (typeof i.expect_minutes === 'string' ? num(Number(i.expect_minutes)) : undefined), heartbeat: str(i.heartbeat), steps: listArg(i.steps), stepStates: listArg(i.step_states) })
+    const text = await writeReport($, await resolveHome($), { agent: e.agentId, title: str(i.title) ?? '', label: str(i.label), done: num(i.done), total: num(i.total), step: str(i.step), why: str(i.why), parent: str(i.parent), slug: str(i.slug), impact: str(i.impact), area: str(i.area), finished: i.finished === true, expectMinutes: num(i.expect_minutes) ?? (typeof i.expect_minutes === 'string' ? num(Number(i.expect_minutes)) : undefined), heartbeat: str(i.heartbeat), steps: listArg(i.steps), stepStates: listArg(i.step_states) })
     await poll($).catch(() => undefined)
     return { result: text }
   })
@@ -1430,7 +1430,7 @@ export const register: Register = (on, options) => {
     // With the status line turned off in /config, only a script that is already installed is refreshed.
     await (autoStatusLine ? ensureInstalled($) : refreshInstalled($)).catch(() => undefined)
     // The settings.read hook can be skipped by another plugin's hook that answers first: then the panel offers
-    // "Turn on status line" and the Log tab says why, once. The engine's merge runs around load, so check a bit later.
+    // "Turn on status line" with the reason on the List tab. The engine's merge runs around load, so check a bit later.
     if (autoStatusLine) {
       void $.clock.sleep(HOOK_CHECK_MS)
         .then(async () => noteStatusLine($, await resolveHome($), hookApplied, await ownStatusLine($)))

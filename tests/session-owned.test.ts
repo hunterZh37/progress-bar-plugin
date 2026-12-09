@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import { CONN_CACHE_REL } from '../hooks/connectors'
 import { DONE_REL } from '../hooks/done'
 import { isProgressLine, scriptPaths } from '../hooks/chain'
-import { PANE, STATUS_OFF_REL, scriptNote, statusOffAction, statusOffReason } from '../hooks/panel'
+import { PANE, STATUS_OFF_REL, noteStatusLine, scriptNote, statusOffReason } from '../hooks/panel'
 import { withStatusLine } from '../hooks/register'
 import { prevOf, statusScript } from '../hooks/render'
 import { PROGRESS_TOOL, isNewTask, reportBody, shellSlug, taskProgress, taskSlug } from '../hooks/report'
@@ -214,8 +214,9 @@ test('progress_report writes session, cwd and startedAt, keeps startedAt, and fi
   const files: Record<string, string> = {}
   world(on, files)
   await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
-  const r = await $.tool.call(report({ title: 'Add account', why: 'Alex books meetings', done: 1, total: 4, step: 'OAuth' }))
-  expect(String((r as { result?: unknown }).result)).toContain('Bar add-account 1/4')
+  // Old callers can still pass these fields. Neither field changes the reply or the saved report.
+  const r = await $.tool.call(report({ title: 'Add account', why: 'Alex books meetings', done: 1, total: 4, step: 'OAuth', reads: 'orders', writes: 'summary' }))
+  expect((r as { result?: unknown }).result).toBe("Bar add-account 1/4 shows in this session's Status panel. Call again after each step, and with finished: true at the end.")
   expect(JSON.parse(files[`${P}/add-account.json`]!)).toEqual({ done: 1, total: 4, step: 'OAuth', startedAt: NOW, title: 'Add account', why: 'Alex books meetings', session: SID, cwd: CWD })
   files[`${P}/add-account.json`] = JSON.stringify({ ...JSON.parse(files[`${P}/add-account.json`]!), startedAt: 42 })
   await $.tool.call(report({ title: 'Add account', done: 2, total: 4 }))
@@ -370,16 +371,31 @@ test('the panel never draws blank: a failing status script shows why', async ($,
   await ui.unmount()
 })
 
-test('settings.read hook skipped: the reason, logged once, cleared once the script runs', () => {
+test('settings.read hook skipped: the reason, kept for the List tab, cleared once the script runs', async () => {
   const off = statusOffReason(false, '~/batch-logs/statusline.sh')
   expect(off).toBe("The status line was not switched over (it still runs ~/batch-logs/statusline.sh). Another plugin's settings.read hook may run first.")
   expect(statusOffReason(false, undefined)).toContain('not switched over.')
   expect(statusOffReason(false, '~/.claude/progress-bar/statusline.sh')).toBe('')
   expect(statusOffReason(true, '~/batch-logs/statusline.sh')).toBe('')
-  expect(statusOffAction(off, false)).toBe('log')
-  expect(statusOffAction(off, true)).toBe('none')
-  expect(statusOffAction('', true)).toBe('clear')
-  expect(statusOffAction('', false)).toBe('none')
+  const files: Record<string, string> = {}
+  const runs: string[][] = []
+  const $ = {
+    fs: {
+      exists: async (p: string) => p in files,
+      write: async (p: string, t: string) => { files[p] = t },
+    },
+    process: { run: async (argv: string[]) => { runs.push(argv); if (argv[0] === 'rm') for (const f of argv.slice(2)) delete files[f]; return { exitCode: 0, stdout: '', stderr: '' } } },
+  } as never
+  await noteStatusLine($, HOME, false, '~/batch-logs/statusline.sh')
+  expect(files[`${HOME}/${STATUS_OFF_REL}`]).toBe(`${off}\n`)
+  // The reason shows on the List tab only. Nothing goes to the events log.
+  expect(Object.keys(files)).toEqual([`${HOME}/${STATUS_OFF_REL}`])
+  await noteStatusLine($, HOME, true, '~/batch-logs/statusline.sh')
+  expect(files[`${HOME}/${STATUS_OFF_REL}`]).toBe(undefined)
+  expect(runs.length).toBe(1)
+  // Already on with no marker: nothing to clear.
+  await noteStatusLine($, HOME, true, '~/batch-logs/statusline.sh')
+  expect(runs.length).toBe(1)
 })
 
 test('the panel offers Turn on status line, which writes the settings file holding the winning status line', async ($, on) => {

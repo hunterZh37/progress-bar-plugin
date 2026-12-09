@@ -15,7 +15,6 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { StopAsk } from '../types'
-import { logEvent } from './actions'
 import { endShell } from './report'
 
 export type CtlKind = 'shell' | 'agent' | 'job-pid' | 'job-file'
@@ -185,13 +184,11 @@ export async function runControl($: EngineInterface, h: string, choice: string, 
   if (kind === 'agent') {
     if (choice !== 'Stop') return ''
     void $.prompt.submit({ text: `Stop the background agent "${name}" (TaskStop) and tell me what it had done.` })
-    await logEvent($, h, 'info', `Stopped ${title}`, 'asked Claude to stop the agent')
     return `Asked Claude to stop ${title}`
   }
   if (kind === 'job-file') {
     if (choice !== 'Stop') return ''
     await markStopped($, path, now)
-    await logEvent($, h, 'info', `Stopped ${title}`, 'marked stopped in its progress file')
     return `Stopped ${title}`
   }
   const sig = choice === 'Stop' ? 'TERM' : choice === 'Pause' ? 'STOP' : choice === 'Resume' ? 'CONT' : null
@@ -204,7 +201,6 @@ export async function runControl($: EngineInterface, h: string, choice: string, 
     if (why) {
       if (sig !== 'TERM') return `Not paused: ${why}`
       await markStopped($, path, now)
-      await logEvent($, h, 'info', `Stopped ${title}`, `pid ${String(raw.pid)} not signalled: ${why}; marked stopped`)
       return `Stopped ${title} (marked; ${why})`
     }
     pids = [raw.pid as number]
@@ -213,7 +209,6 @@ export async function runControl($: EngineInterface, h: string, choice: string, 
     if (sig !== 'TERM') return 'Not paused: its process was not found'
     const task = typeof raw.taskId === 'string' ? raw.taskId : ''
     void $.prompt.submit({ text: `Stop the background shell ${task ? `${task} ` : ''}"${title}" (TaskStop).` })
-    await logEvent($, h, 'info', `Stopped ${title}`, 'process not found; asked Claude to stop it')
     return `Asked Claude to stop ${title}`
   }
   // A stopped process can't act on SIGTERM until it runs again.
@@ -225,6 +220,5 @@ export async function runControl($: EngineInterface, h: string, choice: string, 
     if (kind === 'shell') await endShell($, path)
     else await markStopped($, path, now)
   }
-  await logEvent($, h, 'info', `${verb} ${title}`, `pid ${pids.join(', ')}`)
   return `${verb} ${title}`
 }

@@ -30,7 +30,6 @@ progress_report(title: "Every order matched to its customer", why: "customer sea
 - It writes `~/.claude-progress/<slug of title>.json` with this session's id, folder and `startedAt` filled in, so the bar shows in this session's Status panel on any machine.
 - **Steps known up front? Pass `steps` on the first call**, the step names in order: `steps: ["design", "implement", "tests and docs", "commit"]`. The job's row then shows them as a checklist (done, current, to do), following `done`. Later calls need only `done` and `step`: the list is kept. Mark a step skipped or failed with `step_states` (`["done", "skipped", "active", "todo"]`).
 - Pass `slug` to pick the file name, `parent` to nest it under a bigger job.
-- Pass `reads` and `writes` for a job that moves data between machines (`reads: "orders table"`, `writes: "Postgres on server-1"`). The Status panel's Topology tab shows them on the branch between machines.
 - At the end call it with `finished: true` and `impact`: what the job changed and why it matters, one to three short lines (`Board links rebuilt: 1.29M pairs, 109K split people merged`). That removes the bar and keeps the impact on its DONE row.
 - No tool (a shell script, a job on another machine)? Write the file yourself (below).
 
@@ -56,7 +55,6 @@ Path: `~/.claude-progress/<slug>.json`
 - **parent**: the slug of the bigger job this is part of. Set it when a subagent or script works for another job that has a progress file. While both run, the child draws inside the parent's card, and the parent reads `waiting on: <child>` instead of stuck.
 - **session**: the Claude Code session id, so the bar shows only in this session. Include it only if you know it (`$CLAUDE_CODE_SESSION_ID` in Bash, when set). A subagent usually does not: leave it out rather than guess, and name the file after the slug of your Agent `description`. The plugin matches that slug to your agent and keeps the file in this session, also after a plugin reload.
 - **impact**: set it just before the job ends. Answer one question: how is the thing this job works on better now? Say what it now has or gets right, with the key number, and who or what benefits, one to three short lines (newlines split them). Example: `1.65M more board seats, so board links and people search see whole boards`. Skip mechanics like commit ids, accounts or file names. The Status panel shows it when the job's DONE row is opened. Without it the row says `no impact reported`.
-- **reads**, **writes**: optional short strings, what the job reads and writes (`orders table`, `Postgres on server-1`). The Topology tab shows them on the branch between machines and in the job's details. Without `reads` a job on a helper machine is drawn reading from the data host's database. Set `writes` only when the job writes back.
 - **cwd**: always add it, the absolute folder you work in. The bar then shows in the sessions of that project, even when the session id is missing or that session has closed.
 - **quietUntil** (or `progress_report` **expect_minutes**): when a step is expected to run long with no new count (a remote job, a rate-limited API, a big database step), say so. With `progress_report`, pass `expect_minutes: 90`. In a file, write `"quietUntil": <epoch ms>`. The row shows no stuck warning until then. It covers the current step only, so pass it again on the next report if the next step is long too.
 - **heartbeat**: optional path to a local file the job keeps writing, such as its log. Each write counts as a sign of life, so a quiet step is not marked stuck while the log changes.
@@ -107,15 +105,15 @@ Write `impact` into the file, wait 5 seconds (one poll, so the plugin saves it),
 
 **Subagents:** your final report is your impact. Start it with one bold sentence on how the work made things better, with numbers (`**One person is one person now: 109K split board members merged, so board links stop double counting.**`). The plugin keeps that sentence, or your first 2 to 3 lines.
 
-## Events: the Status panel's Log tab
+## Events: the overnight recap
 
-Finishes, stuck jobs and problem rows are logged on their own. To log something else (a failure you caught, a result worth seeing later), append an event:
+Finishes, stuck jobs and problem rows are logged on their own. To log something else (a failure you caught, a result worth seeing later), append an event. The overnight recap shows it:
 
 ```sh
-python3 ~/.claude/progress-bar/events.py add error nightly-import "Nightly import crashed" "ValueError: bad row 1204" ~/logs/nightly-import.log
+python3 ~/.claude/progress-bar/events.py add error nightly-import "Nightly import crashed" "ValueError: bad row 1204"
 ```
 
-Levels: `error`, `warning`, `success`, `info`. Keep the title to a few plain words. To have job logs scanned for errors, add their folder to `~/.claude-progress/log-dirs.txt`.
+Levels: `error`, `warning`, `success`, `info`. The recap shows the first three. Keep the title to a few plain words.
 
 ## To-dos: keep this project's list current
 

@@ -2,6 +2,14 @@
 
 Versions of the progress-bar plugin, newest first. Each line is the release commit. Full detail is in the git history.
 
+## 0.37.0
+
+- **Topology and Log tabs removed.** The Status panel now has four tabs: List, Connectors, GitHub and Chat. `progress_report` ignores `reads` and `writes` from older callers.
+- **Events log kept for the recap and auto-next.** `events.jsonl` still gets finishes, stuck jobs, problems, closed actions and channel results. Lines only the Log tab showed are gone: action added or run, stop and pause, and channel info lines. A stop or pause still shows a toast.
+- **No log folder scan.** `log-dirs.txt` is no longer read, so no `*.log` is scanned and a stopped row stays under PROBLEMS. `events.py` keeps only `add`.
+- **No unseen errors count.** The one-line status line drops `✖ N errors`. PROBLEMS rows still count as `✖ N problems`.
+- **Status line not switched over:** the reason stays on the List tab above **▶ Turn on status line**. It is no longer logged as an event.
+
 ## 0.36.1
 
 - **No empty progress bars:** a running row with no known progress (no done/total, or a total of 0) drew an empty dotted bar in the Status panel (`◐ Build Claude-Code-Setup repo  ┄┄┄┄┄┄┄┄┄┄  [x]` over `⎿ 36m`), which read as a broken bar. It now shows its state, run time and tool count in the bar's place: `◐ Build Claude-Code-Setup repo  running · 36m · 115 tools · last: Bash [x]`, and line two keeps the step without repeating the time. Rows with progress draw their bar as before. The status line and `/progress-bar` already drew no bar for such rows; tests now hold all three (and the grouper) to it.

@@ -18,7 +18,7 @@ const CHECKPOINT_PY_REL = '.claude/progress-bar/checkpoint.py'
 const RENDER_PY_REL = '.claude/progress-bar/render.py'
 export const SNIPPET = `"statusLine": { "type": "command", "command": "~/${SCRIPT_REL}", "refreshInterval": 1 }`
 
-/** Writes group.py, events.py (the Log tab's events log) and checkpoint.py (the overnight recap) beside the status line script. */
+/** Writes group.py, events.py (the events log behind the recap and auto-next) and checkpoint.py (the overnight recap) beside the status line script. */
 export async function writeLib($: EngineInterface, h: string) {
   await $.fs.write(`${h}/${GROUP_REL}`, GROUP_PY)
   await $.fs.write(`${h}/${RENDER_PY_REL}`, GROUP_PY)
