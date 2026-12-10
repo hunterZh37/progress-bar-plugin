@@ -164,6 +164,7 @@ All under `~/.claude-progress/`. None is needed. Each is read only when it exist
 | `goals/<project>.json` | The project's goal and areas for the List tab |
 | `titles.txt` | Titles for jobs that cannot write a progress file |
 | `links.txt` | Where a job name links to |
+| `log-dirs.txt` | Folders with job logs. A stopped job whose log ends with a finish shows as done |
 | `repos.txt` | More repos for the GitHub tab |
 | `connector-accounts.txt` | Which account each connector uses. A second login (`CLAUDE_CONFIG_DIR`) has its own `connector-accounts-<login>.txt` |
 | `chrome-local-accounts.txt` | This Mac's Google accounts, for the Chrome warning |

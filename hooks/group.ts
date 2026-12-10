@@ -36,12 +36,14 @@ A job with a "parent" (its progress file, or the 4th column of ~/.claude-progres
 A stuck parent whose child runs, or changed in the last 10 min, is not stuck: its row ends "· waiting on: <child>".
 A waiting watcher (its name says watcher, watch or monitor, and every other key word names a running job) folds into
 that job's row as "· watched by: <name>", so WAITING holds only jobs that really wait.
+A stopped row (■) counts as done, not a problem, when its newest log ends with a finish line ("done", "finished" or
+N/N). Logs are <job>.log or <job>-<date>-<time>.log in the folders of ~/.claude-progress/log-dirs.txt (none by default).
 With events.py beside this file, done, stuck and problem rows are logged once each to ~/.claude-progress/events.jsonl
 (the overnight recap and auto-next read it).
 With ~/.claude-progress/.state/clicks-on (from /progress-bar setup mac-clicks), section headers link to
 progressbar://toggle/<section>, which the ProgressBarToggle app turns into a fold or unfold.
 """
-import io, json, os, re, subprocess, sys, time
+import glob, io, json, os, re, subprocess, sys, time
 
 HOME = os.path.expanduser('~')
 ROOT = os.environ.get('PROGRESS_DIR') or os.path.join(HOME, '.claude-progress')
@@ -61,6 +63,55 @@ ELAPSED = re.compile(r'^(\d+h)?\d+m$|^\d+s$|^ETA ')
 CPU = re.compile(r'\d+(\.\d+)?% CPU')
 LIVE_CHILD = 10 * 60
 AWAY = 4 * 3600
+
+
+def log_dirs():
+    """The folders in log-dirs.txt that exist: one per line, ~ allowed, # comments and relative paths left out."""
+    out = []
+    try:
+        with open(os.path.join(ROOT, 'log-dirs.txt'), encoding='utf-8') as f:
+            for l in f:
+                l = l.strip()
+                if l and not l.startswith('#'):
+                    d = os.path.expanduser(l).rstrip('/')
+                    if os.path.isabs(d) and os.path.isdir(d):
+                        out.append(d)
+    except Exception:
+        pass
+    return out
+
+
+def job_of(path):
+    """build-20260101-1200.log -> build. A log without a time stamp is its own job."""
+    return re.sub(r'(-\d{8}-\d{4,6})?\.log$', '', os.path.basename(path))
+
+
+def log_of(name):
+    """The newest <job>.log or <job>-*.log of this job in the log folders, or ''."""
+    found = []
+    for d in log_dirs():
+        found += glob.glob(os.path.join(d, glob.escape(name) + '.log')) + glob.glob(os.path.join(d, glob.escape(name) + '-*.log'))
+    found = [g for g in found if job_of(g) == name]
+    return max(found, key=os.path.getmtime) if found else ''
+
+
+LOG_PROG = re.compile(r'^\s*(\d+)/(\d+)\b')
+LOG_DONE = re.compile(r'^\s*(done|finished)\b', re.I)
+
+
+def ended_ok(path):
+    """True when the log's last line says it finished: a line starting done or finished, or N/N."""
+    if not path:
+        return False
+    try:
+        with open(path, 'rb') as f:
+            f.seek(max(0, os.path.getsize(path) - 4096))
+            tail = f.read().decode('utf-8', 'replace')
+    except OSError:
+        return False
+    last = next((l for l in reversed(tail.split('\n')) if l.strip()), '')
+    m = LOG_PROG.match(last)
+    return bool(LOG_DONE.match(last) or (m and m.group(1) == m.group(2) and int(m.group(2)) > 0))
 
 
 def load_events():
@@ -497,6 +548,9 @@ def main(stdin, now, summary=False):
     for l in jobs:
         n = name_of(l)
         k = kind(l)
+        if l.startswith('■') and ended_ok(log_of(n)):
+            # Stopped, but its log ends with a finish: a success, not a problem.
+            k, l = 'done', re.sub(r'^■\s*(stopped\s*)?', '✔ ', l)
         groups[k].append(l)
         if not ok_key(slugify(n)):
             continue

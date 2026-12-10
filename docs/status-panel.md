@@ -243,7 +243,7 @@ NEEDS YOU  1
 `~/.claude-progress/events.jsonl` records what happened to your jobs. The panel has no tab for it. The overnight recap (see [overnight-recap.md](overnight-recap.md)) shows its finishes, errors and warnings since the checkpoint, and auto-next (see [todos.md](todos.md)) starts the next to-do on each `<job> done`.
 
 - **From the grouper:** a job that moves to DONE (success), a job stuck for the first time (warning) and a PROBLEMS row (error), each logged once. A lock keeps several status lines from logging the same event at the same moment. A parent waiting on a child is not logged as stuck. An agent that has handed its report back leaves WAITING.
-- **No false alarms:** a watched job whose log changed in the last 2 minutes counts as running, whatever process wrote it. `starting` is a step, not part of a job's name, and a job last seen starting with no progress is never logged as done.
+- **No false alarms:** a `■ stopped` row whose newest log ends with a finish line (`done`, `finished` or `N/N`) counts as done. The grouper looks for `<job>.log` or `<job>-<date>-<time>.log` in the folders listed in `~/.claude-progress/log-dirs.txt`, one per line (`~` works, `#` starts a comment). None by default. A watched job whose log changed in the last 2 minutes counts as running, whatever process wrote it. `starting` is a step, not part of a job's name, and a job last seen starting with no progress is never logged as done.
 - **Actions and the secure channel:** a closed action (done or skipped) and a channel invite, join, send or rejected message log one line each.
 - **Your own events:** `python3 ~/.claude/progress-bar/events.py add <level> <source> <title> [detail]`, or append one line to the file yourself.
 

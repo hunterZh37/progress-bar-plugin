@@ -6,7 +6,7 @@ Versions of the progress-bar plugin, newest first. Each line is the release comm
 
 - **Topology and Log tabs removed.** The Status panel now has four tabs: List, Connectors, GitHub and Chat. `progress_report` ignores `reads` and `writes` from older callers.
 - **Events log kept for the recap and auto-next.** `events.jsonl` still gets finishes, stuck jobs, problems, closed actions and channel results. Lines only the Log tab showed are gone: action added or run, stop and pause, and channel info lines. A stop or pause still shows a toast.
-- **No log folder scan.** `log-dirs.txt` is no longer read, so no `*.log` is scanned and a stopped row stays under PROBLEMS. `events.py` keeps only `add`.
+- **No log folder scan.** Logs are no longer scanned for errors, warnings or finishes, and `events.py` keeps only `add`. The grouper still reads `log-dirs.txt` for one thing: a stopped job whose newest log ends with a finish line shows under DONE, not PROBLEMS.
 - **No unseen errors count.** The one-line status line drops `✖ N errors`. PROBLEMS rows still count as `✖ N problems`.
 - **Status line not switched over:** the reason stays on the List tab above **▶ Turn on status line**. It is no longer logged as an event.
 

@@ -769,14 +769,31 @@ class Events(unittest.TestCase):
         self.assertEqual(e, {'ts': e['ts'], 'level': 'success', 'source': 'build', 'title': 'Build done', 'detail': 'all 5 steps'})
         self.assertEqual(subprocess.run([sys.executable, p, 'scan'], env=env, capture_output=True, text=True).returncode, 2)
 
+    def test_stopped_row_whose_log_ends_done_is_a_success(self):
+        # log-dirs.txt names the folders where job logs live. A stopped row whose newest log ends with a finish is done.
+        self.write('log-dirs.txt', '# job logs\n' + self.logs + '/\n')
+        self.write('label-20260101-1200.log', '  8/9 batches\n  9/9 batches\ndone (cli): 135 orgs\n', self.logs)
+        self.write('crashy-20260101-1200.log', '  3/9 batches\n', self.logs)
+        self.write('crashy-extra.log', 'done\n', self.logs)  # another job's log ("crashy-extra"), never crashy's
+        out = [strip_links(l) for l in self.g.main(io.StringIO('■ stopped label ████ 9/9 batches\n■ stopped crashy ██░░ 3/9 batches\n'), T0)]
+        self.assertEqual(out, ['▾ ✖ PROBLEMS', '  ■ stopped crashy ██░░ 3/9 batches', '▾ ✔ DONE', '  label ████ 9/9 batches'])
+        self.assertEqual(sorted((e['level'], e['title']) for e in self.events()), [('error', 'crashy: problem'), ('success', 'label done')])
+
+    def test_stopped_row_ends_done_without_events_py(self):
+        # The finish check is the grouper's own: it needs no events.py beside it.
+        g = load(self.root)
+        self.write('log-dirs.txt', self.logs + '\n')
+        self.write('label.log', '  9/9 batches\n', self.logs)
+        out = [strip_links(l) for l in g.main(io.StringIO('■ stopped label ████ 9/9 batches\n'), T0)]
+        self.assertEqual(out, ['▾ ✔ DONE', '  label ████ 9/9 batches'])
+
     def test_log_folders_are_never_scanned(self):
+        # Errors in a log folder log nothing: only the grouper's rows reach events.jsonl.
         self.write('log-dirs.txt', self.logs + '\n')
         self.write('x.log', 'ERROR boom\n', self.logs)
-        self.write('label.log', '  9/9 batches\ndone\n', self.logs)
-        out = [strip_links(l) for l in self.g.main(io.StringIO('■ stopped label ████ 9/9 batches\n'), time.time())]
-        self.assertEqual(out, ['▾ ✖ PROBLEMS', '  ■ stopped label ████ 9/9 batches'])
+        self.g.main(io.StringIO('✖ error deploy · 1m\n'), time.time())
         time.sleep(0.3)
-        self.assertEqual([(e['level'], e['title']) for e in self.events()], [('error', 'label: problem')])
+        self.assertEqual([(e['level'], e['title']) for e in self.events()], [('error', 'deploy: problem')])
 
 
 class Checkpoint(unittest.TestCase):
