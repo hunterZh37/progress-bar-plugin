@@ -1,6 +1,6 @@
 {
   "name": "progress-bar",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "description": "Live progress bars in the status line and a docked Status panel for subagents and long jobs that write ~/.claude-progress/<slug>.json",
   "license": "MIT",
   "author": {
@@ -43,6 +43,12 @@
       "title": "Usage meter",
       "description": "Show your plan usage (7-day percent) in the Status panel. To read it, one session per machine runs a tiny Claude Haiku call (claude -p) every 30 minutes on your login, which counts toward your usage.",
       "default": false
+    },
+    "codexMeter": {
+      "type": "boolean",
+      "title": "Codex meter",
+      "description": "With the usage meter on, also show Codex's weekly use beside it. One session per machine asks codex app-server for the rate limits every 30 minutes. It costs no tokens and is skipped when codex is not installed or not logged in.",
+      "default": true
     },
     "hideEmails": {
       "type": "boolean",
