@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { cells, meterLabel, meterOnTabRow, meterText, tabLabel, tabsWidth } from '../hooks/panel'
+import { FIND_BIN_SH } from '../hooks/findbin'
 import { PROBE_SCRIPT, USAGE_EVERY, loginChanged, loginRecord, parsePlan, parseProbe, parseSaved, probeDue, probeWith, usageFileRel } from '../hooks/usage'
 import type { ProbeIo } from '../hooks/usage'
 
@@ -62,6 +63,11 @@ test('PROBE_SCRIPT: no API key, default login, empty folder, cheapest call, neve
   expect(PROBE_SCRIPT).toContain('mktemp -d')
   for (const f of ['--model haiku', '--tools ""', '--strict-mcp-config', '--setting-sources ""', '--no-session-persistence', '--output-format stream-json']) expect(PROBE_SCRIPT).toContain(f)
   expect(PROBE_SCRIPT.indexOf('PB_USAGE_PROBE" ] && exit 0')).toBeLessThan(PROBE_SCRIPT.indexOf('claude '))
+  // claude is found even from a short PATH (tests/findbin_test.py), then run by its full path.
+  expect(PROBE_SCRIPT).toContain(FIND_BIN_SH)
+  expect(PROBE_SCRIPT).toContain('pb_need claude "$3" "$4"')
+  expect(PROBE_SCRIPT).toContain('"$b" -p --model haiku')
+  expect(PROBE_SCRIPT).not.toMatch(/(^|[^/])claude -p/)
 })
 
 /** A fake machine: `probe` is what the claude call prints, `auth` what claude auth status prints. */

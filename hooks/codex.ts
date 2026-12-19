@@ -2,29 +2,38 @@
 // Every 30 minutes one session per machine starts `codex app-server`, asks it for the login's rate limits over
 // JSON-RPC on stdio (initialize, initialized, account/rateLimits/read), reads lines until the reply to that last
 // call, then ends the child. The call costs no model tokens. The result goes to .state/codex-usage.json, the file
-// the panel reads. No codex on PATH, not logged in, offline or a slow reply keeps the old reading and says nothing.
-// The Codex login's files are never read.
+// the panel reads. Codex is found even when the session's PATH lacks its folder (hooks/findbin.ts). No codex, not
+// logged in, offline or a slow reply keeps the old reading and says nothing in the panel. The reason goes to
+// .state/codex-probe.json instead, so a blank meter can be explained. The Codex login's files are never read.
 import type { EngineInterface } from 'claude-code'
 
+import { FIND_BIN_SH } from './findbin'
 import { claimLock } from './lock'
 import { probeDue } from './usage'
 
 export const CODEX_FILE_REL = '.claude-progress/.state/codex-usage.json'
 export const CODEX_LOCK_REL = '.claude-progress/.state/codex-usage.probe'
+/** Where codex was last found, so the next probe skips the search. */
+export const CODEX_PATH_REL = '.claude-progress/.state/codex-path'
+/** The last probe's outcome: {"at","ok":true} or {"at","error"} (and the PATH when codex was not found). Never shown. */
+export const CODEX_DIAG_REL = '.claude-progress/.state/codex-probe.json'
 /** How long the whole exchange may take before the child is ended and the reading kept. */
 export const CODEX_TIMEOUT = 20_000
 
 /** pct: the main window's use (the longest one, a week on most plans). mins: that window's length. five: a 5-hour window's use. */
 export type CodexReading = { pct: number; at: number; mins?: number; five?: number; resetsAt?: number; plan?: string }
 
-// One shell that finds codex where a login shell would, then becomes it (exec), so ending the child ends codex.
-// No codex: exit 127 with nothing written. Its own stderr is dropped.
+// One shell that finds codex ($1 = the saved path file, $2 = the outcome file), then becomes it (exec), so ending
+// the child ends codex. No codex: the outcome file says so and the shell exits 127. Its own stderr is dropped.
 export const CODEX_SCRIPT = [
-  'PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH',
-  'command -v codex >/dev/null 2>&1 || exit 127',
+  FIND_BIN_SH,
+  'pb_need codex "$1" "$2"',
   'cd "$HOME" 2>/dev/null || cd /',
-  'exec codex app-server 2>/dev/null',
+  'exec "$b" app-server 2>/dev/null',
 ].join('\n')
+
+/** The argv that starts the probe for the home folder h. */
+export const codexArgv = (h: string) => ['/bin/sh', '-c', CODEX_SCRIPT, 'sh', `${h}/${CODEX_PATH_REL}`, `${h}/${CODEX_DIAG_REL}`]
 
 /** The three JSON-RPC lines: the handshake, then the rate limits read. Its reply is the one with id 2. */
 export const CODEX_RPC = [
@@ -189,10 +198,24 @@ export async function probeCodexWith(io: CodexIo, h: string): Promise<boolean> {
     try { lockAt = await io.mtime(lock) } catch { lockAt = null }
     if (!probeDue(saved, lockAt, await io.now())) return false
     if (!(await claimLock(io, lock, lockAt))) return false
-    try { child = await io.open(['/bin/sh', '-c', CODEX_SCRIPT]) } catch { return false }
-    const r = parseCodexLimits(await askCodex(child, io))
-    if (!r) return false
-    await io.write(file, JSON.stringify({ ...r, at: await io.now() }))
+    const diag = `${h}/${CODEX_DIAG_REL}`
+    const started = await io.now()
+    const note = async (error: string) => {
+      // The shell's own "codex not found" (written during this probe) is the better reason: keep it.
+      try {
+        const d = JSON.parse(await io.read(diag)) as { at?: unknown; error?: unknown }
+        if (typeof d.error === 'string' && typeof d.at === 'number' && d.at >= started - 1000) return
+      } catch { /* none yet */ }
+      await io.write(diag, JSON.stringify({ at: await io.now(), error })).catch(() => undefined)
+    }
+    try { child = await io.open(codexArgv(h)) } catch { await note('codex could not start'); return false }
+    const reply = await askCodex(child, io)
+    if (reply === null || reply === undefined) { await note('no reply (codex not found, ended, errored or too slow)'); return false }
+    const r = parseCodexLimits(reply)
+    if (!r) { await note('no usable window (not logged in, or an API key login)'); return false }
+    const at = await io.now()
+    await io.write(file, JSON.stringify({ ...r, at }))
+    await io.write(diag, JSON.stringify({ at, ok: true })).catch(() => undefined)
     return true
   } catch { return false } finally {
     if (child) await child.close().catch(() => undefined)

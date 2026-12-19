@@ -2,7 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Conn, ConnKind } from '../types'
-import { sessionLogin } from './usage'
+import { FIND_BIN_SH } from './findbin'
+import { CLAUDE_PATH_REL, sessionLogin } from './usage'
 
 // The CONNECTORS section of the Status panel: each MCP server's name and status (ok, needs sign-in, failed).
 // A refresh runs `claude mcp list` at most every 5 minutes, only while the panel is open, never two at once.
@@ -164,6 +165,19 @@ async function loginOf($: EngineInterface, h: string, login?: Login): Promise<Lo
 }
 
 /** Reads this login's cache and accounts file into the atom. Returns the last check time. */
+
+// claude from the session's PATH, else found the way the usage probe finds it (hooks/findbin.ts): a session started
+// from the Dock or an IDE may have a PATH without claude's folder.
+export const CLAUDE_WRAP_SH = `${FIND_BIN_SH}\npb_need claude "$1" ""\nshift\nexec "$b" "$@"`
+type RunOpts = { cwd: string; timeoutMs: number; env?: Record<string, string> }
+export async function runClaude($: EngineInterface, h: string, args: string[], opts: RunOpts) {
+  try {
+    const r = await $.process.run(['claude', ...args], opts)
+    if (r.exitCode !== 127) return r
+  } catch { /* not on this PATH */ }
+  return $.process.run(['/bin/sh', '-c', CLAUDE_WRAP_SH, 'sh', `${h}/${CLAUDE_PATH_REL}`, ...args], opts)
+}
+
 export async function readConns($: EngineInterface, h: string, login?: Login): Promise<number> {
   const { key } = await loginOf($, h, login)
   const { at, login: who, list } = parseCache(await readText($, `${h}/${connCacheRel(key)}`))
@@ -206,10 +220,10 @@ export async function refreshConns($: EngineInterface, h: string, force = false,
     await update($, connsAtom, c => ({ ...c, checking: true }))
     await $.fs.write(lock, `${Math.floor(now / 1000)}\n`)
     const opts = { cwd: h, timeoutMs: 90_000, ...(me.dir ? { env: { CLAUDE_CONFIG_DIR: me.dir } } : {}) }
-    const mcp = await $.process.run(['claude', 'mcp', 'list'], opts)
+    const mcp = await runClaude($, h, ['mcp', 'list'], opts)
     const list = parseMcpList(mcp.stdout)
     let who = ''
-    try { who = parseLogin((await $.process.run(['claude', 'auth', 'status', '--json'], opts)).stdout) } catch { who = '' }
+    try { who = parseLogin((await runClaude($, h, ['auth', 'status', '--json'], opts)).stdout) } catch { who = '' }
     if (list.length || mcp.exitCode === 0) {
       await $.fs.write(`${h}/${connCacheRel(me.key)}`, formatCache(list, who, await $.clock.now()))
       saved = true

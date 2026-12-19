@@ -2,6 +2,12 @@
 
 Versions of the progress-bar plugin, newest first. Each line is the release commit. Full detail is in the git history.
 
+## 0.38.2
+
+- **Codex meter shows when codex was installed with nvm:** a session started from the Dock, an IDE or launchd has a short PATH (`/usr/bin:/bin`) without nvm's folder. The Codex probe ran `command -v codex`, found nothing, exited 127 and left only its lock (`codex-usage.probe`), so the meter never showed. Earlier checks passed only because their sessions started from a terminal with nvm on the PATH. codex is now found from the PATH, then the path saved by the last find (`.state/codex-path`), then the usual install folders (nvm with `$NVM_BIN` and the newest version first, volta, fnm, mise and asdf shims, bun, `~/.npm-global/bin`, pnpm, yarn, `~/.local/bin`, Homebrew, `/usr/local/bin`), and last the login shell (5 seconds at most). Its folder goes first on the PATH so `#!/usr/bin/env node` runs the node beside it. A session with `PATH=/usr/bin:/bin:/usr/sbin:/sbin:~/.local/bin` now shows `Codex 1% ───── 7d` (3 of 3 runs), where 0.38.1 showed none.
+- **Why a meter is blank is written down:** each Codex probe writes `.state/codex-probe.json`: `{"at","ok":true}`, or `{"at","error"}` (`codex not found` with the PATH it searched, no reply, or no usable window). The panel still shows nothing.
+- **claude found the same way:** the usage probe and the Connectors check use the same lookup for `claude` (an npm install of Claude Code under nvm had the same gap), saved in `.state/claude-path`. The shared shell text is in `hooks/findbin.ts`, and `tests/findbin_test.py` runs it for real against a fake home folder.
+
 ## 0.38.1
 
 - **One probe per stale lock:** the usage meter and the Codex meter took over a lock over 30 minutes old in two steps (remove it, then make it again). A session that saw the old lock could remove the fresh one another session had just made, and both probed. For the Team meter that is an extra Haiku call on the plan. A takeover now first makes a marker folder named after the old lock's time (`max-usage.probe.<ms>`, `codex-usage.probe.<ms>`). Only one session can make it, and a late session loses there and never touches the fresh lock. A takeover whose session died midway is taken over after 2 minutes. Markers over an hour old are removed. Both meters share the one helper (`hooks/lock.ts`). A test plays every order of two and three sessions' disk steps: 512 of 4096 two-session orders probed twice before, none now.
