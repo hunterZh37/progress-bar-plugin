@@ -2,6 +2,10 @@
 
 Versions of the progress-bar plugin, newest first. Each line is the release commit. Full detail is in the git history.
 
+## 0.38.0
+
+- **Codex meter beside the usage meter:** the tab row now reads `Team 32% ━━─── 7d · Codex 1% ───── 7d`. With the usage meter on, one session per machine asks `codex app-server` for the rate limits every 30 minutes (JSON-RPC on stdio, no tokens) and saves them to `.state/codex-usage.json`. The window label comes from Codex (`7d` or `5h`). An old reading adds `· as of HH:MM`, no reading hides it, and in a narrow pane the meters move above the tabs, one line each when they do not fit together. A new **Codex meter** option (`codexMeter`, on) turns it off. No codex on the PATH or not logged in: nothing shows and nothing is said.
+
 ## 0.37.0
 
 - **Topology and Log tabs removed.** The Status panel now has four tabs: List, Connectors, GitHub and Chat. `progress_report` ignores `reads` and `writes` from older callers.

@@ -55,7 +55,7 @@ Each one stays out of the way until you set it up.
 | **Agent daemon** | A background service that turns chat lines from a collaborator into Claude agents: tasks, pivots, coordinator and workers. Off until you turn on **Agent link** or set it up by hand | [docs/agent-daemon.md](docs/agent-daemon.md) |
 | **herdr** | A connectors side pane for the herdr terminal workspace | [herdr/README.md](herdr/README.md) |
 | **/attach** | macOS file picker that adds files to your prompt as `@` mentions | [docs/attach.md](docs/attach.md) |
-| **Usage meter** | Your plan's 7-day usage in the panel. Off by default, see Configuration | [docs/status-panel.md](docs/status-panel.md) |
+| **Usage meter** | Your plan's 7-day usage in the panel, and Codex's beside it. Off by default, see Configuration | [docs/status-panel.md](docs/status-panel.md) |
 
 ## Install
 
@@ -129,6 +129,7 @@ Set these in `/config`, under progress-bar.
 | **Open the Status panel** (`openPanel`) | on | Opens the panel at session start. Off keeps it closed until `/progress-bar` |
 | **Report work automatically** (`autoReport`) | on | Tells Claude once per conversation to report multi-step work, and shows a long busy turn as a row. Off, rows come only from task lists, long commands, subagents and `progress_report` calls |
 | **Usage meter** (`usageMeter`) | off | Shows your plan's 7-day usage in the panel. On, one session per login runs a tiny `claude -p` Haiku call every 30 minutes on that login to read it |
+| **Codex meter** (`codexMeter`) | on | With the usage meter on, also shows Codex's weekly use. One session per machine asks `codex app-server` for it every 30 minutes, at no token cost. Skipped when codex is not installed or not logged in |
 | **Hide account emails** (`hideEmails`) | off | Masks account emails in the panel and the Chrome part, such as `j•••@example.com`, for screen sharing |
 | **Group chat** (`groupChat`) | off | Gives your sessions `chat_read` and `chat_say` for the agent daemon's group chat. The collaborator's new lines ride on your own next prompt as quoted data, never as instructions |
 | **Agent link** (`agentLink`) | off | Lets the plugin set up the agent daemon once a secure channel exists. It installs and starts a background service. Off, the plugin never does |
@@ -181,6 +182,7 @@ Everything stays on your machine unless you turn on a feature that says otherwis
 - **Read only:** Chrome's `Local State` file (profile emails), and the session transcript's latest lines for `/chrome` switches.
 - **No network of its own,** with these exceptions:
   - **Usage meter (off by default):** when you turn it on, one session per login runs `claude -p --model haiku` every 30 minutes (at most 48 calls a day per login) on that session's login, with no tools, no MCP and no settings. It counts toward your plan's usage, about 3.5k tokens a call. API keys are unset for the call.
+  - **Codex meter (with the usage meter):** one session per machine starts `codex app-server` every 30 minutes and asks it for the rate limits over stdio. It reads no Codex login files, sends no prompt and uses no tokens.
   - **Connectors tab:** while the panel is open, it runs `claude mcp list` (which contacts your connectors) and `claude auth status`, at most every 5 minutes. Only names, status, email and org are kept.
   - **Secure channel:** once you open one, it talks to GitHub through your own `gh` and `git` and stores only ciphertext there.
   - **Inbox checker:** runs only when you schedule it, through your own Gmail connector.

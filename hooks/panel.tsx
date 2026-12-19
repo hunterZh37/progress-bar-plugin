@@ -23,6 +23,8 @@ import type { CtlKind } from './control'
 import { sessionKeyOf } from './route'
 import { turnOnStatusLine } from './setup'
 import { parseSaved, sessionLogin, usageFileRel, usageMeterOn } from './usage'
+import { CODEX_FILE_REL, codexMeterOn, parseCodexSaved, windowLabel } from './codex'
+import type { CodexReading } from './codex'
 import { shownEmails } from './privacy'
 import type { UsageReading } from './usage'
 import { FEW_STEPS, FILE_FRESH_MS, INLINE_ROWS, STEP_MARK, activeMark, checklistLines, inlineLines, inlineStepsOn, todoItems as parseTodo, parseTitles, pickMeta, remoteServerWork, serverOf, slug } from './render'
@@ -687,10 +689,33 @@ export function maxMeter(used: number, cells = 10): { filled: number; color: 'gr
 /** The compact meter's cells. */
 export const METER_CELLS = 5
 
+/** A compact meter's text: its name, the percent, five cells and the window, with " · as of 07:38" for an old reading. */
+export function meterTextOf(name: string, used: number, win: string, asOf: string): string {
+  const f = maxMeter(used, METER_CELLS).filled
+  return `${name} ${used}% ${'━'.repeat(f)}${'─'.repeat(METER_CELLS - f)} ${win}${asOf ? ` · ${asOf}` : ''}`
+}
+
 /** The compact meter's text, "Team 48% ━━━── 7d", with " · as of 07:38" for an old reading. */
 export function meterText(plan: string | undefined, used: number, asOf: string): string {
-  const f = maxMeter(used, METER_CELLS).filled
-  return `${meterLabel(plan)} ${used}% ${'━'.repeat(f)}${'─'.repeat(METER_CELLS - f)} 7d${asOf ? ` · ${asOf}` : ''}`
+  return meterTextOf(meterLabel(plan), used, '7d', asOf)
+}
+
+/** The Codex meter's text, "Codex 1% ───── 7d", its window from the reading ("5h" on a 5-hour plan). */
+export function codexMeterText(used: number, mins: number | undefined, asOf: string): string {
+  return meterTextOf('Codex', used, windowLabel(mins), asOf)
+}
+
+/** Between the Claude meter and the Codex meter when they share a line. */
+export const METER_JOIN = ' · '
+
+/**
+ * Where the meters go: `inline` at the tab row's right end when all fit with two spaces to spare, `line` together
+ * on their own line above the tabs when they fit the pane, else `lines`, one meter a line.
+ */
+export function meterLayout(tabsW: number, widths: number[], width: number): 'inline' | 'line' | 'lines' {
+  const all = widths.reduce((a, w) => a + w, 0) + METER_JOIN.length * Math.max(0, widths.length - 1)
+  if (meterOnTabRow(tabsW, all, width)) return 'inline'
+  return widths.length < 2 || all <= width ? 'line' : 'lines'
 }
 
 /** Terminal cells a string takes: emoji (U+1F000 and up) take two, everything else one. */
@@ -1182,6 +1207,8 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
     const maxFile = `${homeDir}/${usageFileRel(login.key)}`
     let maxSaved: UsageReading | null = null
     if (usageMeterOn()) { try { maxSaved = parseSaved(String(await $.fs.read(maxFile))) } catch { maxSaved = null } }
+    let codexSaved: CodexReading | null = null
+    if (usageMeterOn() && codexMeterOn()) { try { codexSaved = parseCodexSaved(String(await $.fs.read(`${homeDir}/${CODEX_FILE_REL}`))) } catch { codexSaved = null } }
     const lines = await read($, linesAtom)
     const folded = new Set(await read($, foldedAtom))
     const todos = await read($, todosAtom)
@@ -1633,11 +1660,33 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
         ],
       }
     })()
+    // The Codex meter beside it: the saved Codex reading (up to 7 days, its time once old), never a live one.
+    const codexMeter = (() => {
+      if (!usageMeterOn() || !codexMeterOn()) return null
+      const r = maxReading(null, codexSaved, nowMs)
+      if (r.used === null || !codexSaved) return null
+      const m = maxMeter(r.used, METER_CELLS)
+      const text = codexMeterText(r.used, codexSaved.mins, r.asOf)
+      return {
+        width: text.length,
+        parts: [
+          <Text key="cx-n" dimColor>{'Codex '}</Text>,
+          <Text key="cx-p">{`${r.used}% `}</Text>,
+          <Text key="cx-f" color={m.color}>{'━'.repeat(m.filled)}</Text>,
+          <Text key="cx-e" dimColor>{`${'─'.repeat(METER_CELLS - m.filled)} ${windowLabel(codexSaved.mins)}${r.asOf ? ` · ${r.asOf}` : ''}`}</Text>,
+        ],
+      }
+    })()
+    const meters = [meter, codexMeter].filter((x): x is NonNullable<typeof meter> => x !== null)
     const tabsW = tabsWidth(tabLabels)
-    const inline = !!meter && meterOnTabRow(tabsW, meter.width, width)
+    const layout = meters.length ? meterLayout(tabsW, meters.map(x => x.width), width) : null
+    const inline = layout === 'inline'
+    const joinW = meters.reduce((a, x) => a + x.width, 0) + METER_JOIN.length * Math.max(0, meters.length - 1)
+    const joined = meters.flatMap((x, i) => (i ? [<Text key={`mj-${i}`} dimColor>{METER_JOIN}</Text>, ...x.parts] : x.parts))
     const tabBar = (
       <Box key="tabs" flexDirection="column" marginBottom={1}>
-      {meter && !inline ? <Box key="maxmeter"><Text>{' '.repeat(Math.max(0, width - meter.width))}</Text>{meter.parts}</Box> : null}
+      {layout === 'line' ? <Box key="maxmeter"><Text>{' '.repeat(Math.max(0, width - joinW))}</Text>{joined}</Box> : null}
+      {layout === 'lines' ? meters.map((x, i) => <Box key={`maxmeter-${i}`}><Text>{' '.repeat(Math.max(0, width - x.width))}</Text>{x.parts}</Box>) : null}
       <Box key="tabrow">
         <Button key="tab-list" plain onPress={() => update($, tabAtom, () => 'list')}>{tabText('list', tabLabels[0]!)}</Button>
         {sep('sep-1')}
@@ -1646,8 +1695,8 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
         <Button key="tab-github" plain onPress={async () => { await update($, tabAtom, () => 'github'); await readGh($, homeDir) }}>{tabText('github', tabLabels[2]!)}</Button>
         {sep('sep-3')}
         <Button key="tab-chat" plain onPress={async () => { await update($, tabAtom, () => 'chat'); await readChat($, homeDir) }}>{tabText('chat', tabLabels[3]!)}</Button>
-        {meter && inline ? <Text key="mt-gap">{' '.repeat(Math.max(2, width - tabsW - meter.width))}</Text> : null}
-        {meter && inline ? meter.parts : null}
+        {inline ? <Text key="mt-gap">{' '.repeat(Math.max(2, width - tabsW - joinW))}</Text> : null}
+        {inline ? joined : null}
       </Box>
       </Box>
     )
