@@ -15,6 +15,7 @@ import { CHROME_PREFIX, parseChromeCommand, readChrome, recordChromeCall, record
 import { SNIPPET, installedPrev, writeLib } from './setup'
 import { resolveHome } from './home'
 import { USAGE_CHECK, probeUsage, sessionLogin, setUsageMeter } from './usage'
+import { probeCodex, setCodexMeter } from './codex'
 import { setHideEmails } from './privacy'
 import { macClicks, parseMacClicks } from './mac'
 import { checkpointCommand, noteStatusLine, panelCommand, registerPanel, startPanel } from './panel'
@@ -1213,6 +1214,9 @@ export const register: Register = (on, options) => {
   // Off unless turned on in /config: the meter costs a small Claude call every 30 minutes.
   const usageMeter = options?.usageMeter === true
   setUsageMeter(usageMeter)
+  // The Codex meter rides on the usage meter: on with it unless codexMeter is off. Its reading costs no tokens.
+  const codexMeter = usageMeter && options?.codexMeter !== false
+  setCodexMeter(codexMeter)
   // Off by default: account emails show masked in the panel and the Chrome part.
   setHideEmails(options?.hideEmails === true)
   // On by default: a running row lists its step checklist under it without opening its card.
@@ -1460,6 +1464,11 @@ export const register: Register = (on, options) => {
     if (usageMeter) {
       void probeUsage($, home).catch(() => undefined)
       tick(USAGE_CHECK, () => probeUsage($, home))
+    }
+    // Codex meter: the same 30 min age and 5 min check, one session per machine, skipped when codex is not there.
+    if (codexMeter) {
+      void probeCodex($, home).catch(() => undefined)
+      tick(USAGE_CHECK, () => probeCodex($, home))
     }
     return next(e)
   })
