@@ -6,6 +6,7 @@
 // The Codex login's files are never read.
 import type { EngineInterface } from 'claude-code'
 
+import { claimLock } from './lock'
 import { probeDue } from './usage'
 
 export const CODEX_FILE_REL = '.claude-progress/.state/codex-usage.json'
@@ -187,11 +188,7 @@ export async function probeCodexWith(io: CodexIo, h: string): Promise<boolean> {
     let lockAt: number | null = null
     try { lockAt = await io.mtime(lock) } catch { lockAt = null }
     if (!probeDue(saved, lockAt, await io.now())) return false
-    // mkdir is the claim: a stale lock is removed and claimed again, and only one session wins the mkdir.
-    if (lockAt !== null) await io.run(['rmdir', lock], 5000).catch(() => undefined)
-    await io.run(['mkdir', '-p', `${h}/.claude-progress/.state`], 5000).catch(() => undefined)
-    const claim = await io.run(['mkdir', lock], 5000).catch(() => ({ exitCode: 1 }))
-    if (claim.exitCode !== 0) return false
+    if (!(await claimLock(io, lock, lockAt))) return false
     try { child = await io.open(['/bin/sh', '-c', CODEX_SCRIPT]) } catch { return false }
     const r = parseCodexLimits(await askCodex(child, io))
     if (!r) return false

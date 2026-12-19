@@ -5,6 +5,8 @@
 // account (claude auth status shows another email than the reading's) takes a new reading at once.
 import type { EngineInterface } from 'claude-code'
 
+import { claimLock } from './lock'
+
 export const USAGE_EVERY = 30 * 60_000 // a reading older than this is refreshed
 export const USAGE_CHECK = 5 * 60_000 // how often a session looks at the reading's age
 export const USAGE_FILE_REL = '.claude-progress/.state/max-usage.json'
@@ -174,11 +176,7 @@ export async function probeWith(io: ProbeIo, h: string, login: { key: string; di
       }
       if (lockAt !== null && t - lockAt < LOGIN_LOCK_MS) return false
     }
-    // mkdir is the claim: a stale lock is removed and claimed again, and only one session wins the mkdir.
-    if (lockAt !== null) await io.run(['rmdir', lock], 5000).catch(() => undefined)
-    await io.run(['mkdir', '-p', `${h}/.claude-progress/.state`], 5000).catch(() => undefined)
-    const claim = await io.run(['mkdir', lock], 5000).catch(() => ({ exitCode: 1 }))
-    if (claim.exitCode !== 0) return false
+    if (!(await claimLock(io, lock, lockAt))) return false
     // The other account's reading goes as soon as the change is seen, so it never shows under this login.
     const drop = async () => { if (changed) await io.run(['rm', '-f', file], 5000).catch(() => undefined) }
     auth ??= parsePlan((await run('auth')).stdout)
