@@ -2,6 +2,10 @@
 
 Versions of the progress-bar plugin, newest first. Each line is the release commit. Full detail is in the git history.
 
+## 0.38.1
+
+- **One probe per stale lock:** the usage meter and the Codex meter took over a lock over 30 minutes old in two steps (remove it, then make it again). A session that saw the old lock could remove the fresh one another session had just made, and both probed. For the Team meter that is an extra Haiku call on the plan. A takeover now first makes a marker folder named after the old lock's time (`max-usage.probe.<ms>`, `codex-usage.probe.<ms>`). Only one session can make it, and a late session loses there and never touches the fresh lock. A takeover whose session died midway is taken over after 2 minutes. Markers over an hour old are removed. Both meters share the one helper (`hooks/lock.ts`). A test plays every order of two and three sessions' disk steps: 512 of 4096 two-session orders probed twice before, none now.
+
 ## 0.38.0
 
 - **Codex meter beside the usage meter:** the tab row now reads `Team 32% ━━─── 7d · Codex 1% ───── 7d`. With the usage meter on, one session per machine asks `codex app-server` for the rate limits every 30 minutes (JSON-RPC on stdio, no tokens) and saves them to `.state/codex-usage.json`. The window label comes from Codex (`7d` or `5h`). An old reading adds `· as of HH:MM`, no reading hides it, and in a narrow pane the meters move above the tabs, one line each when they do not fit together. A new **Codex meter** option (`codexMeter`, on) turns it off. No codex on the PATH or not logged in: nothing shows and nothing is said.
