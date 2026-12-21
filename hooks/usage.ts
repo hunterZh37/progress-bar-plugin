@@ -5,6 +5,7 @@
 // account (claude auth status shows another email than the reading's) takes a new reading at once.
 import type { EngineInterface } from 'claude-code'
 
+import { FIND_BIN_SH } from './findbin'
 import { claimLock } from './lock'
 
 export const USAGE_EVERY = 30 * 60_000 // a reading older than this is refreshed
@@ -38,19 +39,26 @@ export async function sessionLogin($: EngineInterface, home: string): Promise<{ 
 // logged in since, so the reading is stale whatever its age.
 export type UsageReading = { pct: number; at: number; five?: number; plan?: string; email?: string }
 
+/** Where claude was last found, shared by the usage probe and the Connectors check. */
+export const CLAUDE_PATH_REL = '.claude-progress/.state/claude-path'
+/** Written only when the usage probe finds no claude, with the PATH it searched. Never shown. */
+export const USAGE_DIAG_REL = '.claude-progress/.state/usage-probe.json'
+
 // One shell: a fresh empty folder, the session's login ($2 = its CLAUDE_CONFIG_DIR, empty for the default ~/.claude),
 // no API key, and a guard so a probe never starts another probe. "auth" prints the plan (claude auth status has no
-// secrets), "probe" prints the stream.
+// secrets), "probe" prints the stream. claude is found even when the session's PATH lacks its folder ($3 = the saved
+// path file, $4 = where "claude not found" is written), see hooks/findbin.ts.
 export const PROBE_SCRIPT = [
   '[ -n "$PB_USAGE_PROBE" ] && exit 0',
   'PB_USAGE_PROBE=1; export PB_USAGE_PROBE',
   'unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR',
   'if [ -n "$2" ]; then CLAUDE_CONFIG_DIR="$2"; export CLAUDE_CONFIG_DIR; fi',
-  'PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH',
+  FIND_BIN_SH,
+  'pb_need claude "$3" "$4"',
   'd=$(mktemp -d) || exit 1',
   'cd "$d" || exit 1',
-  'if [ "$1" = auth ]; then claude auth status --json </dev/null 2>/dev/null',
-  'else claude -p --model haiku --output-format stream-json --verbose --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence "Reply with: ok" </dev/null 2>/dev/null',
+  'if [ "$1" = auth ]; then "$b" auth status --json </dev/null 2>/dev/null',
+  'else "$b" -p --model haiku --output-format stream-json --verbose --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence "Reply with: ok" </dev/null 2>/dev/null',
   'fi',
   'c=$?; cd /; rmdir "$d" 2>/dev/null; exit $c',
 ].join('\n')
@@ -157,7 +165,7 @@ export async function probeWith(io: ProbeIo, h: string, login: { key: string; di
     try { saved = parseSaved(await io.read(file)) } catch { saved = null }
     let lockAt: number | null = null
     try { lockAt = await io.mtime(lock) } catch { lockAt = null }
-    const run = (what: string) => io.run(['/bin/sh', '-c', PROBE_SCRIPT, 'sh', what, login.dir], 90_000).catch(() => ({ stdout: '' }))
+    const run = (what: string) => io.run(['/bin/sh', '-c', PROBE_SCRIPT, 'sh', what, login.dir, `${h}/${CLAUDE_PATH_REL}`, `${h}/${USAGE_DIAG_REL}`], 90_000).catch(() => ({ stdout: '' }))
     let auth: ReturnType<typeof parsePlan> | null = null
     let changed = false
     if (!probeDue(saved, lockAt, t)) {

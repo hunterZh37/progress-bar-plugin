@@ -1,13 +1,15 @@
 import { expect, test } from 'claude-code/testing'
 
-import { CODEX_RPC, CODEX_SCRIPT, askCodex, findReply, parseCodexLimits, parseCodexSaved, probeCodexWith, windowLabel } from '../hooks/codex'
+import { CODEX_DIAG_REL, CODEX_PATH_REL, CODEX_RPC, CODEX_SCRIPT, askCodex, codexArgv, findReply, parseCodexLimits, parseCodexSaved, probeCodexWith, windowLabel } from '../hooks/codex'
 import type { CodexChild, CodexIo } from '../hooks/codex'
 import { codexMeterText, meterLayout, meterText } from '../hooks/panel'
+import { FIND_BIN_SH } from '../hooks/findbin'
 import { USAGE_EVERY } from '../hooks/usage'
 
 const HOME = '/home/u'
 const FILE = `${HOME}/.claude-progress/.state/codex-usage.json`
 const LOCK = `${HOME}/.claude-progress/.state/codex-usage.probe`
+const DIAG = `${HOME}/.claude-progress/.state/codex-probe.json`
 const NOW = 1800000000000
 
 // What codex app-server answered on Dec 19 (account id left out), and a 5-hour plan's two windows.
@@ -61,8 +63,11 @@ test('meterLayout: both on the tab row when they fit, else one line above, else 
 })
 
 test('CODEX_SCRIPT and CODEX_RPC: finds codex, becomes it, three lines with the read as id 2', () => {
-  expect(CODEX_SCRIPT).toContain('command -v codex >/dev/null 2>&1 || exit 127')
-  expect(CODEX_SCRIPT).toContain('exec codex app-server')
+  // Found with the shared lookup (tests/findbin_test.py runs it), the saved path and outcome files as $1 and $2.
+  expect(CODEX_SCRIPT.startsWith(FIND_BIN_SH)).toBe(true)
+  expect(CODEX_SCRIPT).toContain('pb_need codex "$1" "$2"')
+  expect(CODEX_SCRIPT.endsWith('exec "$b" app-server 2>/dev/null')).toBe(true)
+  expect(codexArgv(HOME)).toEqual(['/bin/sh', '-c', CODEX_SCRIPT, 'sh', `${HOME}/${CODEX_PATH_REL}`, DIAG])
   const lines = CODEX_RPC.trimEnd().split('\n').map(l => JSON.parse(l))
   expect(lines.map(l => l.method)).toEqual(['initialize', 'initialized', 'account/rateLimits/read'])
   expect(lines[2].id).toBe(2)
@@ -136,7 +141,8 @@ test('probeCodexWith: a stale reading is replaced, the child is ended, a fresh o
   const w = world(files, {})
   expect(await probeCodexWith(w.io, HOME)).toBe(true)
   expect(JSON.parse(files[FILE]!)).toEqual({ pct: 1, mins: 10080, resetsAt: 1798048917, plan: 'self_serve_business_prolite', at: NOW })
-  expect(w.opened).toEqual([['/bin/sh', '-c', CODEX_SCRIPT]])
+  expect(w.opened).toEqual([codexArgv(HOME)])
+  expect(JSON.parse(files[DIAG]!)).toEqual({ at: NOW, ok: true })
   expect(w.closed()).toBe(true)
   const again = world(files, {})
   expect(await probeCodexWith(again.io, HOME)).toBe(false)
@@ -169,4 +175,27 @@ test('probeCodexWith: no codex, logged out or an error reply keeps the old readi
   const none = world(files, { pieces: [REPLY({ rateLimits: { primary: null, secondary: null } })] })
   expect(await probeCodexWith(none.io, HOME)).toBe(false)
   expect(files[FILE]).toBe(old)
+})
+
+test('probeCodexWith: each failure leaves its reason in codex-probe.json, the shell\'s "codex not found" is kept', async () => {
+  const old = JSON.stringify({ pct: 9, at: NOW - 3 * 3_600_000 })
+  const files: Record<string, string> = { [FILE]: old }
+  expect(await probeCodexWith(world(files, { noCodex: true }).io, HOME)).toBe(false)
+  expect(JSON.parse(files[DIAG]!).error).toMatch(/^no reply/)
+  delete files[DIAG]
+  expect(await probeCodexWith(world(files, { pieces: [REPLY({ rateLimits: { primary: null, secondary: null } })] }).io, HOME)).toBe(false)
+  expect(JSON.parse(files[DIAG]!)).toEqual({ at: NOW, error: 'no usable window (not logged in, or an API key login)' })
+  // The shell found no codex and said so during this probe (with the PATH it searched): that reason stays.
+  const notFound = JSON.stringify({ at: NOW, error: 'codex not found', path: '/usr/bin:/bin' })
+  const w = world(files, { noCodex: true })
+  const open = w.io.open
+  w.io.open = async argv => { files[argv[5]!] = notFound; return open(argv) }
+  expect(await probeCodexWith(w.io, HOME)).toBe(false)
+  expect(files[DIAG]).toBe(notFound)
+  // An old "not found" from an earlier probe is replaced by this one's reason.
+  files[DIAG] = JSON.stringify({ at: NOW - 3_600_000, error: 'codex not found', path: '/usr/bin' })
+  expect(await probeCodexWith(world(files, { noCodex: true }).io, HOME)).toBe(false)
+  expect(JSON.parse(files[DIAG]!).error).toMatch(/^no reply/)
+  expect(files[FILE]).toBe(old)
+  expect(`${HOME}/${CODEX_DIAG_REL}`).toBe(DIAG)
 })
